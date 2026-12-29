@@ -234,6 +234,20 @@ table.tally tr.sub td.amt{border-top:1px solid #999;font-weight:800}
 table.tally tr.tot td{border-top:1px solid #333;border-bottom:1px solid #333;font-weight:800;padding:7px 8px}
 table.tally tr.tot td.lbl{letter-spacing:.35em}
 table.tally tr.gap td{padding:9px 8px}
+/* Drill-down: Balance Sheet / P&L rows clickable to detail reports */
+table.tally td.drill{cursor:pointer}
+table.tally td.drill:hover{background:#eef6ee!important}
+table.tally td.drill .drillLbl{text-decoration:underline dotted #7aa17e;text-underline-offset:3px}
+table.tally td.drill:hover .drillLbl{text-decoration:underline solid var(--green)}
+.drillChev{color:#7aa17e;font-weight:800;margin-left:6px}
+.backBar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 14px}
+.backBar .backHint{color:var(--muted);font-size:13px}
+.filterChip{display:inline-flex;align-items:center;gap:8px;background:#eef3ec;border:1px solid #c8d4c6;
+ color:var(--green);border-radius:999px;padding:6px 8px 6px 14px;font-size:13px;font-weight:650;margin:0 0 12px}
+.filterChip button{padding:2px 10px;font-size:12.5px;border-radius:999px}
+tr.drillTr{cursor:pointer}tr.drillTr:hover td{background:#eef6ee}
+@media print{.drillChev,.backBar,.filterChip{display:none!important}
+ table.tally td.drill .drillLbl{text-decoration:none}}
 
 .shareBtns{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
 button.mailBtn{background:#fff;color:var(--green);border:1px solid #b9cbb6}button.mailBtn:hover{background:#eef3ec}
@@ -775,6 +789,10 @@ let assets=[],assetError="",editAssetId="",viewAssetId="";
 let projProfitProject="";
 let projects=[],projectError="",editProjectId="",projectForm=null,projectStatusFilter="all";
 let reminderAgeFilter="all";
+/* Drill-down navigation stack: entries snapshot view+month+filters so
+   "Back" returns to the exact report (e.g. Balance Sheet, same month). */
+let navStack=[],ledgerDetailKind="capital",recPayFilter="",expenseCatFilter="",
+ listPeriod=null,assetCatFilter="";
 let docForm=null;           // quotation / sales order being created/edited/viewed
 let tab="dashboard",shareInfo={title:"DEPTO ERP",body:""};
 let invForm=null;           // invoice being created/edited
@@ -792,7 +810,7 @@ const AU_TAB_MODULE={dashboard:"dashboard",sales:"sales",newSales:"sales",invoic
  voucherForm:"money",cashbook:"money",bankbook:"money",reminders:"money",assets:"assets",assetView:"assets",
  customers:"masters",suppliers:"masters",items:"masters",
  pl:"reports",bs:"reports",inventory:"reports",depreciation:"reports",statement:"reports",
- recpay:"reports",gst:"reports",daybook:"reports",projectProfit:"reports",settings:"settings",users:"settings",backup:"settings"};
+ recpay:"reports",gst:"reports",daybook:"reports",projectProfit:"reports",ledgerDetail:"reports",settings:"settings",users:"settings",backup:"settings"};
 function auTabModule(t){if(t&&t.startsWith("st"))return"staff";return AU_TAB_MODULE[t]||"dashboard"}
 
 const $=id=>document.getElementById(id);
@@ -846,6 +864,7 @@ const MENU=[
 const TITLES={};MENU.forEach(([,its])=>its.forEach(([k,t])=>TITLES[k]=t));
 TITLES.invoiceView="Invoice";TITLES.voucherForm="Voucher";
 TITLES.quotationView="Quotation";TITLES.salesOrderView="Sales Order";TITLES.journalView="Journal Entry";TITLES.assetView="Asset Details";
+TITLES.ledgerDetail="Account Detail";
 (function init(){
  $("selMonth").innerHTML=MONTHS.map((m,i)=>`<option value="${i}">${m}</option>`).join("");
  const y=new Date().getFullYear();let ys="";for(let i=y-3;i<=y+5;i++)ys+=`<option>${i}</option>`;
@@ -862,6 +881,7 @@ function closeMenu(){$("drawer").classList.remove("open");$("menuOverlay").class
  const b=$("menuBtn");if(b)b.setAttribute("aria-expanded","false")}
 function go(t){
  if(!auCanTab(t)){msg("Ee module ningalkku open cheyyan permission illa. Super Admin module ON cheythaal mathram open aavum.");return}
+ navStack=[];recPayFilter="";expenseCatFilter="";listPeriod=null;assetCatFilter="";
  if(t==="newSales")startInvoice("sales");
  else if(t==="newQuotation")startDoc("quotation");
  else if(t==="newSalesOrder")startDoc("order");
@@ -870,7 +890,60 @@ function go(t){
  else if(t==="payments")voucherType="payment";
  else if(t==="expenses")voucherType="expense";
  tab=t;closeMenu();render();window.scrollTo({top:0,behavior:"smooth"})}
-const MONTH_TABS=["stStaff","stAttendance","stOvertime","stAdvances","stSalary","stTotalPayable","stPayslip","stMonthlyReport","stAttendanceReport","stStaffList","stImport","stSettings","dashboard","sales","purchase","stockOut","quotations","salesOrders","receipts","payments","expenses","journals","cashbook","bankbook","pl","bs","projectProfit","inventory","depreciation","statement","recpay","gst","daybook"];
+
+/* ---------- DRILL-DOWN NAVIGATION (Balance Sheet / P&L -> detail) ----------
+   Clicking a Balance Sheet / P&L row opens its detail report and pushes
+   the current view (tab + month/year + filters + scroll) on navStack.
+   The detail screen shows "← Back to <report>" and returns exactly.
+   Module permissions are respected: no permission = message, no break. */
+function navSnapshot(){return{tab,month:$("selMonth").value,year:$("selYear").value,
+ allMonths:$("allMonths").checked,voucherType,recPayFilter,expenseCatFilter,
+ listPeriod:listPeriod?{...listPeriod}:null,assetCatFilter,ledgerDetailKind,
+ stmtPartyId,scrollY:window.scrollY||0}}
+function drillTo(target,opts){
+ opts=opts||{};
+ if(!auCanTab(target)){
+  msg("Ee detail report open cheyyan ningalkku permission illa ("+(TITLES[target]||target)
+   +" module OFF aanu). Super Admin module ON cheythaal mathram open aavum.");
+  return}
+ navStack.push(navSnapshot());
+ if(opts.kind)ledgerDetailKind=opts.kind;
+ recPayFilter=opts.filter||"";
+ expenseCatFilter=opts.cat||"";
+ assetCatFilter=opts.assetCat||"";
+ if(opts.period==="fy"){const{y,m}=selYM(),per=fyPeriod(y,m);
+  listPeriod={from:per.from,to:per.to,
+   label:tallyDate(per.from)+" to "+tallyDate(per.to)}}
+ else listPeriod=null;
+ if(target==="receipts")voucherType="receipt";
+ else if(target==="payments")voucherType="payment";
+ else if(target==="expenses")voucherType="expense";
+ tab=target;closeMenu();render();window.scrollTo({top:0,behavior:"smooth"})}
+function drillRow(el){
+ drillTo(el.dataset.tab,{kind:el.dataset.kind||"",filter:el.dataset.filter||"",
+  cat:el.dataset.cat||"",assetCat:el.dataset.assetcat||"",
+  period:el.dataset.period||""})}
+function navBack(){
+ const e=navStack.pop();if(!e)return;
+ tab=e.tab;$("selMonth").value=e.month;$("selYear").value=e.year;
+ $("allMonths").checked=!!e.allMonths;voucherType=e.voucherType||voucherType;
+ recPayFilter=e.recPayFilter||"";expenseCatFilter=e.expenseCatFilter||"";
+ listPeriod=e.listPeriod||null;assetCatFilter=e.assetCatFilter||"";
+ ledgerDetailKind=e.ledgerDetailKind||ledgerDetailKind;
+ stmtPartyId=e.stmtPartyId||stmtPartyId;
+ closeMenu();render();window.scrollTo(0,e.scrollY||0)}
+function backBarHtml(){
+ if(!navStack.length)return"";
+ const prev=navStack[navStack.length-1];
+ const label=prev.tab==="bs"?"Balance Sheet":prev.tab==="pl"?"Profit & Loss A/c"
+  :(TITLES[prev.tab]||"previous report");
+ return `<div class="backBar noPrint"><button class="ghost" onclick="navBack()">← Back to ${esc(label)}</button>
+  <span class="backHint">${esc(monthLabelText())} · detail report-il ninnu thirichu ${esc(label)}-ilekku pokam</span></div>`}
+function clearDrillFilters(){recPayFilter="";expenseCatFilter="";listPeriod=null;assetCatFilter="";render()}
+function filterChipHtml(label){
+ return `<div class="filterChip noPrint"><span>${esc(label)}</span>
+  <button class="ghost" onclick="clearDrillFilters()">✕ Clear filter</button></div>`}
+const MONTH_TABS=["stStaff","stAttendance","stOvertime","stAdvances","stSalary","stTotalPayable","stPayslip","stMonthlyReport","stAttendanceReport","stStaffList","stImport","stSettings","dashboard","sales","purchase","stockOut","quotations","salesOrders","receipts","payments","expenses","journals","cashbook","bankbook","pl","bs","projectProfit","inventory","depreciation","statement","recpay","gst","daybook","ledgerDetail"];
 const LIST_TABS=["sales","purchase","stockOut","quotations","salesOrders","receipts","payments","expenses","journals","projectProfit"];
 function render(){
  buildMenu();
@@ -888,7 +961,7 @@ function render(){
   journals:vJournals,journalView:vJournalView,reminders:vPaymentReminders,
   cashbook:()=>vBook("cash"),bankbook:()=>vBook("bank"),
   customers:()=>vParties("customer"),suppliers:()=>vParties("supplier"),items:vItems,
-  stockOut:vStockOut,assets:vAssets,assetView:vAssetView,pl:vPL,bs:vBS,projectProfit:vProjectProfit,inventory:vInventory,depreciation:vDepreciation,statement:vStatement,recpay:vRecPay,gst:vGST,daybook:vDayBook,settings:vSettings,users:vUsers,backup:vBackup,
+  stockOut:vStockOut,assets:vAssets,assetView:vAssetView,pl:vPL,bs:vBS,projectProfit:vProjectProfit,inventory:vInventory,depreciation:vDepreciation,statement:vStatement,recpay:vRecPay,gst:vGST,daybook:vDayBook,ledgerDetail:vLedgerDetail,settings:vSettings,users:vUsers,backup:vBackup,
   stStaff:()=>stView(stVStaff),stAttendance:()=>stView(stVAtt),stOvertime:()=>stView(stVOT),
   stAdvances:()=>stView(stVAdv),stSalary:()=>stView(stVSalary),stTotalPayable:()=>stView(stVTotal),
   stPayslip:()=>stView(stVPayslip),stMonthlyReport:()=>stView(stVReport),
@@ -897,7 +970,7 @@ function render(){
  const _sx=window.scrollX,_sy=window.scrollY,_ae=document.activeElement,_fid=_ae&&_ae.id?_ae.id:null;
  $("tabContent").innerHTML=!auCanTab(tab)
   ?emptyState("Module locked","Ee module ningalkku open cheyyan permission illa. Super Admin User Management-il ee module ON cheythaal mathram open aavum.")
-  :(V[tab]||vDashboard)();
+  :backBarHtml()+(V[tab]||vDashboard)();
  stInitGridScrolls();auApplyRestrictions();
  if(_sx||_sy)window.scrollTo(_sx,_sy);
  if(_fid){const el=$(_fid);if(el&&el!==document.body){try{el.focus({preventScroll:true})}catch(e){}}}
@@ -1834,6 +1907,35 @@ function lineMatchesStock(li,it){
  return normItemName(li.item_name)===normItemName(it.name)
   &&!(li.item_id&&masterIds.has(li.item_id));
 }
+/* Robust purchase lines for stock:
+   - qty 0/blank but amount > 0  -> qty assumed 1 (value still shows in
+     Inventory + Balance Sheet Closing Stock until manual stock out).
+   - item name blank (free text) -> named from the purchase bill, so the
+     line is never dropped from stock.
+   - purchase bill with NO item lines (or lines totalling 0) but taxable
+     amount > 0 -> whole taxable amount is stock (qty 1), so a purchase
+     that created a creditor can never show Closing Stock 0. */
+function lineAmount(li){
+ return li.amount!=null?num(li.amount)
+  :num(li.qty)*num(li.rate)*(1-Math.min(100,Math.max(0,num(li.discount_percent)))/100)}
+function effQty(li){const q=num(li.qty);return q>0?q:(lineAmount(li)>0?1:0)}
+function qtyAssumed(li){return !(num(li.qty)>0)&&lineAmount(li)>0}
+function purchaseLines(){
+ const out=[];
+ invoices.filter(i=>i.type==="purchase").forEach(inv=>{
+  const lines=invItems.filter(li=>li.invoice_id===inv.id);
+  const totVal=lines.reduce((t,li)=>t+lineAmount(li),0);
+  if((!lines.length||totVal<=0)&&num(inv.taxable)>0){
+   out.push({inv,li:{invoice_id:inv.id,item_id:null,
+    item_name:"Purchase "+(inv.number||"")+(partyName(inv.party_id)!=="—"?" · "+partyName(inv.party_id):""),
+    hsn:"",qty:1,rate:num(inv.taxable),amount:num(inv.taxable),virtual:true}});
+   return}
+  lines.forEach(li=>{
+   const master=li.item_id?items.find(x=>x.id===li.item_id):null;
+   out.push({inv,li:{...li,
+    item_name:String(li.item_name||"").trim()||(master?master.name:"")
+     ||("Purchase "+(inv.number||"item"))}})})});
+ return out}
 function stockEntries(){
  const masterNames=new Set(items.map(x=>normItemName(x.name)));
  const masterIds=new Set(items.map(x=>x.id));
@@ -1842,9 +1944,7 @@ function stockEntries(){
   const key=normItemName(name);if(!key||masterNames.has(key)||extra[key])return;
   extra[key]={id:"name:"+key,name:String(name).trim(),hsn:hsn||"",unit:"Nos",
    rate:0,gst_percent:0,opening_stock:0,synthetic:true}};
- invItems.forEach(li=>{
-  const inv=invById(li.invoice_id);
-  if(!inv||inv.type!=="purchase")return;
+ purchaseLines().forEach(({li})=>{
   if(li.item_id&&masterIds.has(li.item_id))return;
   addExtra(li.item_name,li.hsn)});
  stockOuts.forEach(so=>{
@@ -1857,20 +1957,29 @@ function stockEntryById(id){
 }
 function purchaseQty(it,from,upto){
  let q=0;
- invItems.forEach(li=>{if(!lineMatchesStock(li,it))return;const inv=invById(li.invoice_id);
-  if(!inv||inv.type!=="purchase")return;
+ purchaseLines().forEach(({inv,li})=>{
+  if(!lineMatchesStock(li,it))return;
   if(from&&inv.date<from)return;if(upto&&inv.date>upto)return;
-  q+=num(li.qty)});
+  q+=effQty(li)});
  return r2(q);
 }
 function purchaseValue(it,from,upto){
  let amt=0;
- invItems.forEach(li=>{if(!lineMatchesStock(li,it))return;const inv=invById(li.invoice_id);
-  if(!inv||inv.type!=="purchase")return;
+ purchaseLines().forEach(({inv,li})=>{
+  if(!lineMatchesStock(li,it))return;
   if(from&&inv.date<from)return;if(upto&&inv.date>upto)return;
-  amt+=li.amount!=null?num(li.amount)
-   :num(li.qty)*num(li.rate)*(1-Math.min(100,Math.max(0,num(li.discount_percent)))/100)});
+  amt+=lineAmount(li)});
  return r2(amt);
+}
+/* Purchase lines whose qty was assumed / bill had no item lines. */
+function purchaseAssumed(it,from,upto){
+ let assumed=0,virtual=0;
+ purchaseLines().forEach(({inv,li})=>{
+  if(!lineMatchesStock(li,it))return;
+  if(from&&inv.date<from)return;if(upto&&inv.date>upto)return;
+  if(qtyAssumed(li))assumed++;
+  if(li.virtual)virtual++});
+ return{assumed,virtual};
 }
 function stockOutQty(it,from,upto,excludeId){
  let q=0;
@@ -2680,10 +2789,12 @@ function statusPill(s){const c=s==="Paid"?"paid":s==="Partial"?"partial":"unpaid
 function vInvoiceList(type){
  const isSales=type==="sales";
  let list=invoices.filter(i=>i.type===type);
- if(!$("allMonths").checked)list=list.filter(i=>inSelMonth(i.date));
+ if(listPeriod)list=list.filter(i=>i.date>=listPeriod.from&&i.date<=listPeriod.to);
+ else if(!$("allMonths").checked)list=list.filter(i=>inSelMonth(i.date));
  list=[...list].sort((a,b)=>(b.date||"").localeCompare(a.date||""));
  const tot=list.reduce((t,i)=>t+num(i.total),0),paid=list.reduce((t,i)=>t+num(i.paid_amount),0);
- return `<div class="card"><div class="toolbar">
+ return (listPeriod?filterChipHtml((isSales?"Sales Accounts":"Purchase Accounts")+" detail — "+listPeriod.label):"")
+  +`<div class="card"><div class="toolbar">
    <input class="search" type="search" placeholder="Search number, supplier invoice no, party…" oninput="filterRows(this)">
    <button onclick="go('${isSales?"newSales":"newPurchase"}')">+ ${isSales?"New Sales Invoice":"New Purchase"}</button></div>
   ${list.length?`<div class="scroll"><table><thead><tr><th>Number</th><th>Date</th><th>${isSales?"Customer":"Supplier"}</th>
@@ -3837,11 +3948,21 @@ function voucherRowsHtml(list){
 function vVoucherList(type){
  let list=vouchers.filter(v=>v.type===type);
  if(type==="expense")list=vouchers.filter(v=>["expense","income","transfer"].includes(v.type));
- if(!$("allMonths").checked)list=list.filter(v=>inSelMonth(v.date));
+ if(listPeriod)list=list.filter(v=>v.date>=listPeriod.from&&v.date<=listPeriod.to);
+ else if(!$("allMonths").checked)list=list.filter(v=>inSelMonth(v.date));
+ if(expenseCatFilter==="__income")list=list.filter(v=>v.type==="income");
+ else if(expenseCatFilter==="__direct")list=list.filter(v=>v.type==="expense"
+  &&/direct|labou?r|wage|freight|transport|loading/i.test(v.category||""));
+ else if(expenseCatFilter)list=list.filter(v=>(v.category||"Miscellaneous")===expenseCatFilter);
  list=[...list].sort((a,b)=>(b.date||"").localeCompare(a.date||""));
  const titles={receipt:"Receipts",payment:"Payments",expense:"Expenses, Income & Transfers"};
- return voucherFormHtml()+
- `<div class="card"><h3>${titles[type]} ${$("allMonths").checked?"(all months)":"— "+monthLabelText()}</h3>
+ return (listPeriod||expenseCatFilter?filterChipHtml("Detail filter — "
+   +(expenseCatFilter==="__income"?"Other Income":expenseCatFilter==="__direct"?"Direct Expenses"
+     :expenseCatFilter||"Expenses")
+   +(listPeriod?" · "+listPeriod.label:"")
+   +" (journal expense lines Journal Entries / Day Book-il kaanam)"):"")
+  +voucherFormHtml()+
+ `<div class="card"><h3>${titles[type]} ${listPeriod?"— "+listPeriod.label:$("allMonths").checked?"(all months)":"— "+monthLabelText()}</h3>
   ${searchBox("Search party, category, note…")}${voucherRowsHtml(list)}</div>`;
 }
 
@@ -4168,7 +4289,7 @@ function vItems(){
    <th class="right">Purchase Qty</th><th class="right">Stock Out Qty</th>
    <th class="right">Current Stock</th><th class="right">Avg Rate</th><th class="right">Stock Value</th><th></th></tr></thead>
   <tbody>${entries.map(x=>{const s=itemStock(x);return`<tr data-search="${esc((x.name+" "+(x.hsn||"")).toLowerCase())}">
-   <td><b>${esc(x.name)}</b>${x.synthetic?`<br><span class="muted">Purchase-il ninnu auto</span>`:""}</td><td>${esc(x.hsn||"—")}</td><td>${esc(x.unit||"Nos")}</td>
+   <td><b>${esc(x.name)}</b>${x.synthetic?`<br><span class="muted">Purchase-il ninnu auto</span>`:""}${(()=>{const a=purchaseAssumed(x);return a.virtual?`<br><span class="muted">Item lines illatha bill — amount stock aayi (qty 1)</span>`:a.assumed?`<br><span class="muted">Qty assumed 1 (qty 0/blank)</span>`:""})()}</td><td>${esc(x.hsn||"—")}</td><td>${esc(x.unit||"Nos")}</td>
    <td class="right">${money(x.rate)}</td><td class="right">${qtyFmt(x.gst_percent)}%</td>
    <td class="right">${qtyFmt(x.opening_stock)}</td>
    <td class="right">${qtyFmt(purchaseQty(x))}</td>
@@ -4355,8 +4476,12 @@ function vAssets(){
  const life=a.useful_life_years??pr.life;
  const rate=a.depreciation_rate??(method==="WDV"?pr.wdv:r2(100/pr.life));
  const supplierNames=parties.filter(x=>x.type==="supplier").map(x=>x.name);
- const list=[...assets].sort((x,y)=>(y.purchase_date||"").localeCompare(x.purchase_date||""));
- return assetErrorHtml()+`<div class="card"><h3>${editAssetId?"Edit":"Create"} Fixed Asset</h3>
+ const catBack={"Factory Machines":"Plant & Machinery",
+  "Office Equipments":"Office Equipment","Vehicles":"Vehicle"}[assetCatFilter]||assetCatFilter;
+ const list=[...assets].filter(x=>!assetCatFilter||x.category===catBack)
+  .sort((x,y)=>(y.purchase_date||"").localeCompare(x.purchase_date||""));
+ return (assetCatFilter?filterChipHtml("Fixed Assets detail — "+assetCatFilter+" mathram"):"")
+  +assetErrorHtml()+`<div class="card"><h3>${editAssetId?"Edit":"Create"} Fixed Asset</h3>
  <p class="shareNote">Asset create cheythaal Balance Sheet-il Net Book Value (Cost − Depreciation) varum,
  oro maasavum depreciation P&amp;L expense aavum. <b>Cash/Bank automatic kurayilla</b> — asset-inu payment
  cheythath Payment / Journal entry aayi separate record cheyyu (double count ozhivaakkan).</p>
@@ -4679,9 +4804,9 @@ function vInventory(){
   const open=itemStock(it,prevStr),pur=purchaseQty(it,from,upto),
    purVal=purchaseValue(it,from,upto),
    out=stockOutQty(it,from,upto),close=itemStock(it,upto),
-   rate=itemAvgRate(it,upto);
-  return{it,open,pur,purVal,out,close,rate,val:r2(Math.max(close,0)*rate)}})
-  .filter(r=>r.open||r.pur||r.out||r.close||num(r.it.opening_stock));
+   rate=itemAvgRate(it,upto),assumed=purchaseAssumed(it,null,upto);
+  return{it,open,pur,purVal,out,close,rate,assumed,val:r2(Math.max(close,0)*rate)}})
+  .filter(r=>r.open||r.pur||r.purVal||r.out||r.close||r.val||num(r.it.opening_stock));
  const totVal=r2(rows.reduce((t,r)=>t+r.val,0));
  const totOpenVal=stockValue(prevStr);
  /* project-wise stock out this month */
@@ -4697,7 +4822,7 @@ function vInventory(){
    <th class="right">Purchase Value</th>
    <th class="right">Stock Out Qty</th><th class="right">Closing Qty</th>
    <th class="right">Avg Rate</th><th class="right">Closing Value</th></tr></thead>
-  <tbody>${rows.map(r=>`<tr><td><b>${esc(r.it.name)}</b>${r.it.hsn?`<br><span class="muted">HSN ${esc(r.it.hsn)}</span>`:""}</td>
+  <tbody>${rows.map(r=>`<tr><td><b>${esc(r.it.name)}</b>${r.it.hsn?`<br><span class="muted">HSN ${esc(r.it.hsn)}</span>`:""}${r.assumed.virtual?`<br><span class="muted">Item lines illatha purchase bill — taxable amount stock aayi eduthu (qty 1). Bill-il item lines add cheythaal exact aavum.</span>`:r.assumed.assumed?`<br><span class="muted">Qty assumed 1 — purchase line-il qty 0/blank, amount und. Bill-il qty correct cheythaal exact aavum.</span>`:""}</td>
    <td>${esc(r.it.unit||"Nos")}</td>
    <td class="right">${qtyFmt(r.open)}</td><td class="right">${qtyFmt(r.pur)}</td>
    <td class="right">${money(r.purVal)}</td>
@@ -4719,7 +4844,8 @@ function vInventory(){
   <p class="words"><span>Note:</span> Closing Qty = Opening Qty + Purchase Qty − Manual Stock Out Qty.
   Sales is <b>service</b> — sales invoices never reduce stock, so stock never goes negative from sales.
   Rate = weighted-average purchase rate (discounted), or item rate if never purchased.
-  Closing Stock Value is the same figure shown as Closing Stock in the Balance Sheet, and P&amp;L material cost = Opening Stock + Purchases − Closing Stock.</p>`;
+  Closing Stock Value is the same figure shown as Closing Stock in the Balance Sheet, and P&amp;L material cost = Opening Stock + Purchases − Closing Stock.
+  Purchase line-il qty 0/blank aayalum amount undenkil qty 1 aayi eduthu stock value kaanikkum; item lines illatha purchase bill-inte taxable amount-um stock aavum — manual stock out cheyyunna vare Balance Sheet-il nilkkum.</p>`;
  return reportShell("Inventory Report",monthLabelText()+" · as on "+fmtDate(upto),inner,
   "Inventory Report — "+monthLabelText()+
   "\nOpening Stock Value: "+money(totOpenVal)+
@@ -4816,7 +4942,7 @@ function tallyShell(title,periodText,innerHtml,shareBody){
  const addrLines=addr.length>2?[addr.slice(0,2).join(", "),addr.slice(2).join(", ")]
   :addr.length?[addr.join(", ")]:[];
  return `<div class="card noPrint"><h3>${esc(title)}</h3>
-  <p class="muted">${esc(periodText)} · Simple Tally format. Print / Export as PDF, or send the same PDF by Mail / WhatsApp.</p>
+  <p class="muted">${esc(periodText)} · Simple Tally format. <b>Ethu row click cheythalum athinte detail report open aavum</b> — detail-il ninnu ← Back button vechu thirichu varam. Print / Export as PDF, or send the same PDF by Mail / WhatsApp.</p>
   ${shareBtnsHtml()}</div>
  <div ${printAreaAttrs()} style="background:#fff;color:#111;font-family:Arial,Helvetica,sans-serif">
   <div class="tallyHead">
@@ -4836,9 +4962,13 @@ function tallyTable(leftHead,leftPer,leftRows,rightHead,rightPer,rightRows){
  const side=(r,mid)=>{
   if(!r)return`<td class="${mid?"mid":""}"></td><td class="amt"></td><td class="amt"></td>`;
   const cls=[r.b?"b":"",r.it?"it":"",r.ind===2?"ind2":r.ind?"ind":""].join(" ");
-  return`<td class="${mid?"mid ":""}${cls}">${esc(r.l||"")}</td>
-   <td class="amt ${r.b?"b":""}">${tallyAmt(r.i)}</td>
-   <td class="amt ${r.b?"b":""}">${tallyAmt(r.o)}</td>`};
+  const d=r.drill&&r.l?r.drill:null;
+  const attrs=d?` class="drill" data-tab="${esc(d.tab)}" data-kind="${esc(d.kind||"")}" data-filter="${esc(d.filter||"")}" data-cat="${esc(d.cat||"")}" data-assetcat="${esc(d.assetCat||"")}" data-period="${esc(d.period||"")}" onclick="drillRow(this)" title="Click: ${esc(r.l)} detail report open cheyyu"`:"";
+  const amtAttrs=d?attrs.replace(' class="drill"',' class="drill amt'+(r.b?" b":"")+'"')
+   :` class="amt ${r.b?"b":""}"`;
+  return`<td class="${mid?"mid ":""}${cls}${d?" drill":""}"${d?attrs.slice(' class="drill"'.length):""}>${d?`<span class="drillLbl">${esc(r.l||"")}</span><span class="drillChev noPrint">›</span>`:esc(r.l||"")}</td>
+   <td${amtAttrs}>${tallyAmt(r.i)}</td>
+   <td${amtAttrs}>${tallyAmt(r.o)}</td>`};
  let body="";
  for(let k=0;k<n;k++){
   const l=leftRows[k],r=rightRows[k];
@@ -4858,13 +4988,13 @@ function vPL(){
  const tradingTotal=r2(Math.max(
   st.openingStockValue+st.purchTaxable+st.directExp+(st.gross>0?st.gross:0),
   st.salesTaxable+st.closingStockValue+(st.gross<0?-st.gross:0)));
- const left=[{l:"Opening Stock",o:st.openingStockValue},
-  {l:"Purchase Accounts",o:st.purchTaxable,b:1},
-  {l:"Direct Expenses",o:st.directExp,b:1}];
- const right=[{l:"Sales Accounts",o:st.salesTaxable,b:1},
-  {l:"Closing Stock",o:st.closingStockValue,it:1}];
- if(st.gross>=0)left.push({l:"Gross Profit c/o",o:st.gross});
- else right.push({l:"Gross Loss c/o",o:-st.gross});
+ const left=[{l:"Opening Stock",o:st.openingStockValue,drill:{tab:"inventory"}},
+  {l:"Purchase Accounts",o:st.purchTaxable,b:1,drill:{tab:"purchase",period:"fy"}},
+  {l:"Direct Expenses",o:st.directExp,b:1,drill:{tab:"expenses",cat:"__direct",period:"fy"}}];
+ const right=[{l:"Sales Accounts",o:st.salesTaxable,b:1,drill:{tab:"sales",period:"fy"}},
+  {l:"Closing Stock",o:st.closingStockValue,it:1,drill:{tab:"inventory"}}];
+ if(st.gross>=0)left.push({l:"Gross Profit c/o",o:st.gross,drill:{tab:"bs"}});
+ else right.push({l:"Gross Loss c/o",o:-st.gross,drill:{tab:"bs"}});
  while(left.length<4)left.push({l:""});
  while(right.length<4)right.push({l:""});
  left.push({l:"",o:tradingTotal,cls:"sub"});
@@ -4872,25 +5002,25 @@ function vPL(){
  left.push({l:"",cls:"gap"});right.push({l:"",cls:"gap"});
  /* Indirect section */
  const indRows=Object.entries(st.indirectExpByCat).sort((a,b)=>b[1]-a[1])
-  .map(([c,a])=>({l:c,i:a,it:1,ind:1}));
- if(st.depreciation)indRows.push({l:"Depreciation",i:st.depreciation,it:1,ind:1});
- if(st.assetLoss)indRows.push({l:"Loss on Sale / Scrap of Asset",i:st.assetLoss,it:1,ind:1});
+  .map(([c,a])=>({l:c,i:a,it:1,ind:1,drill:{tab:"expenses",cat:c,period:"fy"}}));
+ if(st.depreciation)indRows.push({l:"Depreciation",i:st.depreciation,it:1,ind:1,drill:{tab:"depreciation"}});
+ if(st.assetLoss)indRows.push({l:"Loss on Sale / Scrap of Asset",i:st.assetLoss,it:1,ind:1,drill:{tab:"assets"}});
  const indirectTotal=r2(st.indirectExpenses+st.depreciation+st.assetLoss);
- const left2=[{l:"Indirect Expenses",o:indirectTotal,b:1},...indRows];
+ const left2=[{l:"Indirect Expenses",o:indirectTotal,b:1,drill:{tab:"expenses",period:"fy"}},...indRows];
  const right2=[];
- if(st.gross>=0)right2.push({l:"Gross Profit b/f",o:st.gross});
- else left2.splice(1,0,{l:"Gross Loss b/f",i:-st.gross,it:1,ind:1});
+ if(st.gross>=0)right2.push({l:"Gross Profit b/f",o:st.gross,drill:{tab:"bs"}});
+ else left2.splice(1,0,{l:"Gross Loss b/f",i:-st.gross,it:1,ind:1,drill:{tab:"bs"}});
  const incRows=[];
- if(st.income)incRows.push({l:"Other Income",i:st.income,it:1,ind:1});
- if(st.assetGain)incRows.push({l:"Profit on Sale of Asset",i:st.assetGain,it:1,ind:1});
- right2.push({l:"Indirect Incomes",o:r2(st.income+st.assetGain),b:1},...incRows);
+ if(st.income)incRows.push({l:"Other Income",i:st.income,it:1,ind:1,drill:{tab:"expenses",cat:"__income",period:"fy"}});
+ if(st.assetGain)incRows.push({l:"Profit on Sale of Asset",i:st.assetGain,it:1,ind:1,drill:{tab:"assets"}});
+ right2.push({l:"Indirect Incomes",o:r2(st.income+st.assetGain),b:1,drill:{tab:"expenses",cat:"__income",period:"fy"}},...incRows);
  const plTotal=r2(indirectTotal+(st.gross<0?-st.gross:0)+(st.netProfit>0?st.netProfit:0));
  while(left2.length<right2.length)left2.push({l:""});
  while(right2.length<left2.length)right2.push({l:""});
- if(st.netProfit>=0){left2.push({l:"Nett Profit",o:st.netProfit});right2.push({l:""})}
- else{right2.push({l:"Nett Loss",o:-st.netProfit});left2.push({l:""})}
- left2.push({l:"Total",o:plTotal,cls:"tot"});
- right2.push({l:"Total",o:plTotal,cls:"tot"});
+ if(st.netProfit>=0){left2.push({l:"Nett Profit",o:st.netProfit,drill:{tab:"bs"}});right2.push({l:""})}
+ else{right2.push({l:"Nett Loss",o:-st.netProfit,drill:{tab:"bs"}});left2.push({l:""})}
+ left2.push({l:"Total",o:plTotal,cls:"tot",drill:{tab:"daybook"}});
+ right2.push({l:"Total",o:plTotal,cls:"tot",drill:{tab:"daybook"}});
  const inner=tallyTable("Particulars",perText,[...left,...left2],
   "Particulars",perText,[...right,...right2]);
  return tallyShell("Profit & Loss A/c",perText,inner,
@@ -4937,33 +5067,33 @@ function vBS(){
  /* Opening capital/loans are not entered separately, so the balancing
     figure is shown exactly as Tally does: Difference in opening balances. */
  const difference=r2(totalAssets-currentLiab-plCurrent);
- const left=[{l:"Capital Account",b:1},{l:"",cls:"gap"},
-  {l:"Loans (Liability)",b:1},{l:"",cls:"gap"},
-  {l:"Current Liabilities",o:currentLiab,b:1},
-  {l:"Duties & Taxes",i:gstPayable||null,ind:1},
-  {l:"Sundry Creditors",i:rp.pay,ind:1}];
- if(rp.custAdv)left.push({l:"Advance from Customers",i:rp.custAdv,ind:1});
- left.push({l:"",cls:"gap"},{l:"Suspense A/c",b:1},{l:"",cls:"gap"},
-  {l:"Profit & Loss A/c",o:plCurrent,b:1},
-  {l:"Opening Balance",it:1,ind:1},
-  {l:"Current Period",i:plCurrent,it:1,ind:1},
+ const left=[{l:"Capital Account",b:1,drill:{tab:"ledgerDetail",kind:"capital"}},{l:"",cls:"gap"},
+  {l:"Loans (Liability)",b:1,drill:{tab:"ledgerDetail",kind:"loan"}},{l:"",cls:"gap"},
+  {l:"Current Liabilities",o:currentLiab,b:1,drill:{tab:"ledgerDetail",kind:"currentLiab"}},
+  {l:"Duties & Taxes",i:gstPayable||null,ind:1,drill:{tab:"gst"}},
+  {l:"Sundry Creditors",i:rp.pay,ind:1,drill:{tab:"recpay",filter:"supplier"}}];
+ if(rp.custAdv)left.push({l:"Advance from Customers",i:rp.custAdv,ind:1,drill:{tab:"recpay",filter:"customer"}});
+ left.push({l:"",cls:"gap"},{l:"Suspense A/c",b:1,drill:{tab:"ledgerDetail",kind:"suspense"}},{l:"",cls:"gap"},
+  {l:"Profit & Loss A/c",o:plCurrent,b:1,drill:{tab:"pl"}},
+  {l:"Opening Balance",it:1,ind:1,drill:{tab:"pl"}},
+  {l:"Current Period",i:plCurrent,it:1,ind:1,drill:{tab:"pl"}},
   {l:"",cls:"gap"},
-  {l:"Difference in opening balances",o:difference});
- const right=[{l:"Fixed Assets",o:faTotal,b:1},
+  {l:"Difference in opening balances",o:difference,drill:{tab:"ledgerDetail",kind:"difference"}});
+ const right=[{l:"Fixed Assets",o:faTotal,b:1,drill:{tab:"assets"}},
   ...Object.entries(faByCat).sort((a,b)=>b[1]-a[1])
-    .map(([c,v])=>({l:c,i:v,ind:1})),
+    .map(([c,v])=>({l:c,i:v,ind:1,drill:{tab:"assets",assetCat:c}})),
   {l:"",cls:"gap"},
-  {l:"Current Assets",o:currentAssets,b:1},
-  {l:"Closing Stock",i:stock,it:1,ind:1},
-  {l:"Sundry Debtors",i:rp.rec,ind:1},
-  {l:"Cash-in-Hand",i:cash,ind:1},
-  {l:"Bank Accounts",i:bank,ind:1}];
- if(rp.suppAdv)right.push({l:"Advance to Suppliers",i:rp.suppAdv,ind:1});
- if(gstCredit)right.push({l:"GST Input Credit",i:gstCredit,ind:1});
+  {l:"Current Assets",o:currentAssets,b:1,drill:{tab:"ledgerDetail",kind:"currentAssets"}},
+  {l:"Closing Stock",i:stock,it:1,ind:1,drill:{tab:"inventory"}},
+  {l:"Sundry Debtors",i:rp.rec,ind:1,drill:{tab:"recpay",filter:"customer"}},
+  {l:"Cash-in-Hand",i:cash,ind:1,drill:{tab:"cashbook"}},
+  {l:"Bank Accounts",i:bank,ind:1,drill:{tab:"bankbook"}}];
+ if(rp.suppAdv)right.push({l:"Advance to Suppliers",i:rp.suppAdv,ind:1,drill:{tab:"recpay",filter:"supplier"}});
+ if(gstCredit)right.push({l:"GST Input Credit",i:gstCredit,ind:1,drill:{tab:"gst"}});
  while(left.length<right.length)left.push({l:""});
  while(right.length<left.length)right.push({l:""});
- left.push({l:"Total",o:totalAssets,cls:"tot"});
- right.push({l:"Total",o:totalAssets,cls:"tot"});
+ left.push({l:"Total",o:totalAssets,cls:"tot",drill:{tab:"daybook"}});
+ right.push({l:"Total",o:totalAssets,cls:"tot",drill:{tab:"daybook"}});
  const inner=tallyTable("Liabilities",asAt,left,"Assets",asAt,right);
  return tallyShell("Balance Sheet",perText,inner,
   "Balance Sheet — "+asAt+
@@ -4978,6 +5108,134 @@ function vBS(){
   "\nProfit & Loss A/c (Current Period): "+money(plCurrent)+
   "\nDifference in opening balances: "+money(difference)+
   "\nTotal: "+money(totalAssets));
+}
+
+/* ---------- ACCOUNT DETAIL (drill-down from Balance Sheet) ----------
+   Capital / Loans / Suspense entries come from Journal lines (account
+   type Capital / Other with matching account name) and vouchers whose
+   category matches. Difference / Current Assets / Current Liabilities
+   show their components, each row drilling further. */
+function ledgerEntries(kind,upto){
+ const matchName=n=>{
+  n=String(n||"").toLowerCase();
+  if(kind==="capital")return /capital|owner/.test(n);
+  if(kind==="loan")return /loan|borrow/.test(n);
+  if(kind==="suspense")return /suspense/.test(n);
+  return false};
+ const rows=[];
+ journals.forEach(j=>{if(upto&&j.date>upto)return;
+  journalLines(j).forEach(l=>{
+   const hit=kind==="capital"
+    ?(l.account_type==="capital"||matchName(l.account_name))
+    :matchName(l.account_name);
+   if(!hit||(!l.debit&&!l.credit))return;
+   rows.push({date:j.date,created:j.created_at,
+    desc:"Journal — "+(j.narration||l.account_name||"Entry")
+     +(l.account_name?" · "+l.account_name:""),
+    debit:l.debit,credit:l.credit})})});
+ vouchers.forEach(v=>{if(upto&&v.date>upto)return;
+  if(!matchName(v.category))return;
+  const isIn=v.type==="income"||v.type==="receipt";
+  rows.push({date:v.date,created:v.created_at,
+   desc:v.type[0].toUpperCase()+v.type.slice(1)+" · "+(v.category||"")
+    +(v.party_id?" · "+partyName(v.party_id):"")+(v.note?" · "+v.note:""),
+   debit:isIn?0:num(v.amount),credit:isIn?num(v.amount):0})});
+ return rows.sort((a,b)=>(a.date||"").localeCompare(b.date||"")
+  ||String(a.created||"").localeCompare(String(b.created||"")))}
+function bsComponents(){
+ const{y,m}=selYM(),per=fyPeriod(y,m),upto=per.to,rp=receivablePayable(upto);
+ const cash=accountBalance("cash",upto),bank=accountBalance("bank",upto),
+  stock=stockValue(upto),fa=fixedAssetsSummary(upto).nbv;
+ let gstOut=0,gstIn=0;
+ invoices.forEach(inv=>{if(inv.date>upto)return;
+  const gst=num(inv.cgst)+num(inv.sgst)+num(inv.igst);
+  if(inv.type==="sales")gstOut+=gst;else gstIn+=gst});
+ let gstJournal=0;
+ journals.forEach(j=>{if(j.date>upto)return;
+  journalLines(j).forEach(l=>{if(l.account_type==="gst")gstJournal+=l.credit-l.debit})});
+ const gstNet=r2(gstOut-gstIn+gstJournal);
+ const gstPayable=Math.max(0,gstNet),gstCredit=Math.max(0,-gstNet);
+ const currentAssets=r2(stock+rp.rec+cash+bank+rp.suppAdv+gstCredit);
+ const currentLiab=r2(gstPayable+rp.pay+rp.custAdv);
+ const totalAssets=r2(fa+currentAssets);
+ const plCurrent=periodStats(per.from,per.to).netProfit;
+ return{per,upto,rp,cash,bank,stock,fa,gstPayable,gstCredit,currentAssets,
+  currentLiab,totalAssets,plCurrent,
+  difference:r2(totalAssets-currentLiab-plCurrent)}}
+function vLedgerDetail(){
+ const kind=ledgerDetailKind||"capital";
+ const titles={capital:"Capital Account — Detail",
+  loan:"Loans (Liability) — Detail",suspense:"Suspense A/c — Detail",
+  difference:"Difference in Opening Balances — Detail",
+  currentAssets:"Current Assets — Detail",
+  currentLiab:"Current Liabilities — Detail"};
+ const title=titles[kind]||"Account Detail";
+ const{y,m}=selYM(),upto=monthEndStr(y,m);
+ const drillTr=(label,amt,call,note)=>`<tr class="drillTr" onclick="${call}" title="Click: detail report open cheyyu">
+   <td><span class="drillLbl" style="text-decoration:underline dotted #7aa17e;text-underline-offset:3px">${esc(label)}</span><span class="drillChev noPrint">›</span>${note?`<br><span class="muted">${esc(note)}</span>`:""}</td>
+   <td class="right"><b>${money(amt)}</b></td></tr>`;
+ let inner="",shareTotal=0;
+ if(kind==="difference"||kind==="currentAssets"||kind==="currentLiab"){
+  const c=bsComponents();
+  if(kind==="currentAssets"){
+   shareTotal=c.currentAssets;
+   inner=`<div class="scroll"><table><tbody>
+    ${drillTr("Closing Stock",c.stock,"drillTo('inventory')","Purchase stock − manual stock out")}
+    ${drillTr("Sundry Debtors",c.rp.rec,"drillTo('recpay',{filter:'customer'})","Customers receivable")}
+    ${drillTr("Cash-in-Hand",c.cash,"drillTo('cashbook')")}
+    ${drillTr("Bank Accounts",c.bank,"drillTo('bankbook')")}
+    ${c.rp.suppAdv?drillTr("Advance to Suppliers",c.rp.suppAdv,"drillTo('recpay',{filter:'supplier'})"):""}
+    ${c.gstCredit?drillTr("GST Input Credit",c.gstCredit,"drillTo('gst')"):""}
+    </tbody><tfoot><tr class="tot"><td>Current Assets</td>
+    <td class="right">${money(c.currentAssets)}</td></tr></tfoot></table></div>`}
+  else if(kind==="currentLiab"){
+   shareTotal=c.currentLiab;
+   inner=`<div class="scroll"><table><tbody>
+    ${drillTr("Duties & Taxes (GST Payable)",c.gstPayable,"drillTo('gst')","Output GST − Input GST")}
+    ${drillTr("Sundry Creditors",c.rp.pay,"drillTo('recpay',{filter:'supplier'})","Suppliers payable")}
+    ${c.rp.custAdv?drillTr("Advance from Customers",c.rp.custAdv,"drillTo('recpay',{filter:'customer'})"):""}
+    </tbody><tfoot><tr class="tot"><td>Current Liabilities</td>
+    <td class="right">${money(c.currentLiab)}</td></tr></tfoot></table></div>`}
+  else{
+   shareTotal=c.difference;
+   inner=`<p class="words"><span>Note:</span> Opening capital / loans separate aayi enter cheythittilla,
+    athu kondu Balance Sheet balance aavan ulla figure aanu ithu (Tally-yilum ingane thanne).
+    Capital / loan journal entry aayi enter cheythaal Capital Account / Loans detail-il kaanam.</p>
+    <div class="scroll"><table><tbody>
+    ${drillTr("Fixed Assets (NBV)",c.fa,"drillTo('assets')")}
+    ${drillTr("Current Assets",c.currentAssets,"drillTo('ledgerDetail',{kind:'currentAssets'})")}
+    <tr><td><b>Total Assets</b></td><td class="right"><b>${money(c.totalAssets)}</b></td></tr>
+    ${drillTr("Less: Current Liabilities",-c.currentLiab,"drillTo('ledgerDetail',{kind:'currentLiab'})")}
+    ${drillTr("Less: Profit & Loss A/c (Current Period)",-c.plCurrent,"drillTo('pl')")}
+    </tbody><tfoot><tr class="tot"><td>Difference in opening balances</td>
+    <td class="right">${money(c.difference)}</td></tr></tfoot></table></div>`}
+ }else{
+  const rows=ledgerEntries(kind,upto);
+  let run=0;
+  const body=rows.map(r=>{run=r2(run+r.credit-r.debit);
+   return`<tr><td style="white-space:nowrap">${fmtDate(r.date)}</td>
+    <td>${esc(r.desc)}</td>
+    <td class="right">${r.debit?money(r.debit):"—"}</td>
+    <td class="right">${r.credit?money(r.credit):"—"}</td>
+    <td class="right"><b>${money(run)}</b></td></tr>`}).join("");
+  shareTotal=run;
+  const how={capital:"Capital introduce cheyyumbol Journal Entry-il account type <b>Capital</b> aakki Credit cheyyu (Cash/Bank Debit). Owner withdrawal Debit Capital.",
+   loan:"Loan edukkanbol Journal Entry-il Other Account, account name <b>Loan</b> ennu koduthu Credit cheyyu; thirichadakkumbol Debit.",
+   suspense:"Suspense entries Journal Entry-il account name <b>Suspense</b> ennu koduthaal ivide kaanam."}[kind]||"";
+  inner=`${kind==="capital"?`<p class="words"><span>Opening Cash:</span> <b>${money(settings.opening_cash)}</b> ·
+    <span>Opening Bank:</span> <b>${money(settings.opening_bank)}</b>
+    <span class="muted">(Settings-il set cheythath)</span></p>`:""}
+   <div class="scroll"><table><thead><tr><th>Date</th><th>Particulars</th>
+    <th class="right">Debit</th><th class="right">Credit</th>
+    <th class="right">Balance (Cr − Dr)</th></tr></thead>
+   <tbody>${body||`<tr><td colspan="5" class="muted center" style="padding:26px">No entries yet as on ${fmtDate(upto)}.</td></tr>`}</tbody>
+   <tfoot><tr class="tot"><td colspan="4">Balance — ${esc(title)}</td>
+    <td class="right">${money(run)}</td></tr></tfoot></table></div>
+   <p class="words"><span>Note:</span> ${how}
+   Balance Sheet-il Capital Account / Loans blank aanenkil opening capital/loan enter cheythittilla ennaanu artham —
+   balancing figure “Difference in opening balances”-il aanu.</p>`}
+ return reportShell(title,"As on "+fmtDate(upto),inner,
+  title+" — as on "+fmtDate(upto)+"\nBalance: "+money(shareTotal));
 }
 function vStatement(){
  if(!parties.length)return emptyState("No parties yet","Add a customer or supplier first.",
@@ -5045,10 +5303,14 @@ function vRecPay(){
   .sort((a,b)=>b.b-a.b)
   .map(x=>`<tr><td><b>${esc(x.p.name)}</b>${x.p.phone?`<br><span class="muted">${esc(x.p.phone)}</span>`:""}</td>
    <td class="right"><b>${money(Math.abs(x.b))}</b> <span class="pill ${x.b>0?"dr":"cr"}">${x.b>0?(type==="customer"?"Receivable":"Payable"):"Advance"}</span></td></tr>`).join("");
- const inner=`<h4 style="color:var(--green);letter-spacing:.06em;text-transform:uppercase;font-size:12px">Receivable from Customers — ${money(rp.rec)}</h4>
-  <div class="scroll"><table><tbody>${rowsFor("customer")||`<tr><td class="muted center" style="padding:20px">Nothing receivable.</td></tr>`}</tbody></table></div>
-  <h4 style="color:var(--green);letter-spacing:.06em;text-transform:uppercase;font-size:12px">Payable to Suppliers — ${money(rp.pay)}</h4>
+ const custSec=`<h4 style="color:var(--green);letter-spacing:.06em;text-transform:uppercase;font-size:12px">Receivable from Customers — ${money(rp.rec)}</h4>
+  <div class="scroll"><table><tbody>${rowsFor("customer")||`<tr><td class="muted center" style="padding:20px">Nothing receivable.</td></tr>`}</tbody></table></div>`;
+ const suppSec=`<h4 style="color:var(--green);letter-spacing:.06em;text-transform:uppercase;font-size:12px">Payable to Suppliers — ${money(rp.pay)}</h4>
   <div class="scroll"><table><tbody>${rowsFor("supplier")||`<tr><td class="muted center" style="padding:20px">Nothing payable.</td></tr>`}</tbody></table></div>`;
+ const inner=(recPayFilter?filterChipHtml(recPayFilter==="customer"
+   ?"Sundry Debtors detail — customers mathram":"Sundry Creditors detail — suppliers mathram"):"")
+  +(recPayFilter==="customer"?custSec:recPayFilter==="supplier"?suppSec:custSec+suppSec)
+  +(recPayFilter==="customer"?`<p class="words"><span>Payment reminder ayakkan:</span> Menu → Money → Payment Reminders.</p>`:"");
  return reportShell("Receivable & Payable","As on "+fmtDate(upto),inner,
   "Receivable & Payable — as on "+fmtDate(upto)+"\nTotal Receivable: "+money(rp.rec)+"\nTotal Payable: "+money(rp.pay));
 }
