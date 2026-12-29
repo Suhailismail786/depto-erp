@@ -739,6 +739,7 @@ let quotations=[],qItems=[],salesOrders=[],soItems=[],docsError="";
 let journals=[],journalError="",journalForm=null;
 let stockOuts=[],stockOutError="",editStockOutId="",stockOutProjectFilter="";
 let assets=[],assetError="",editAssetId="",viewAssetId="";
+let projProfitProject="";
 let docForm=null;           // quotation / sales order being created/edited/viewed
 let tab="dashboard",shareInfo={title:"DEPTO ERP",body:""};
 let invForm=null;           // invoice being created/edited
@@ -756,7 +757,7 @@ const AU_TAB_MODULE={dashboard:"dashboard",sales:"sales",newSales:"sales",invoic
  voucherForm:"money",cashbook:"money",bankbook:"money",assets:"assets",assetView:"assets",
  customers:"masters",suppliers:"masters",items:"masters",
  pl:"reports",bs:"reports",inventory:"reports",depreciation:"reports",statement:"reports",
- recpay:"reports",gst:"reports",daybook:"reports",settings:"settings",users:"settings"};
+ recpay:"reports",gst:"reports",daybook:"reports",projectProfit:"reports",settings:"settings",users:"settings"};
 function auTabModule(t){if(t&&t.startsWith("st"))return"staff";return AU_TAB_MODULE[t]||"dashboard"}
 
 const $=id=>document.getElementById(id);
@@ -804,7 +805,7 @@ const MENU=[
  ["Money",[["receipts","Receipts"],["payments","Payments"],["expenses","Expenses"],["journals","Journal Entries"],["cashbook","Cash Book"],["bankbook","Bank Book"]]],
  ["Masters",[["customers","Customers"],["suppliers","Suppliers"],["items","Items / Stock"]]],
  ["Assets",[["assets","Fixed Assets"]]],
- ["Reports",[["pl","Profit & Loss"],["bs","Balance Sheet"],["inventory","Inventory Report"],["depreciation","Depreciation Report"],["statement","Party Statement"],["recpay","Receivable & Payable"],["gst","GST Report"],["daybook","Day Book"]]],
+ ["Reports",[["pl","Profit & Loss"],["bs","Balance Sheet"],["projectProfit","Project Profit"],["inventory","Inventory Report"],["depreciation","Depreciation Report"],["statement","Party Statement"],["recpay","Receivable & Payable"],["gst","GST Report"],["daybook","Day Book"]]],
  ["Staff",[["stStaff","Staff"],["stAttendance","Attendance"],["stOvertime","Overtime"],["stAdvances","Advances"],["stSalary","Salary"],["stTotalPayable","Total Payable"],["stPayslip","Payslip"],["stMonthlyReport","Monthly Report"],["stAttendanceReport","Attendance Report"],["stStaffList","Staff List"],["stImport","Bulk Import"],["stSettings","Staff Settings"]]],
  ["Settings",[["settings","Settings"],["users","User Management"]]]];
 const TITLES={};MENU.forEach(([,its])=>its.forEach(([k,t])=>TITLES[k]=t));
@@ -834,8 +835,8 @@ function go(t){
  else if(t==="payments")voucherType="payment";
  else if(t==="expenses")voucherType="expense";
  tab=t;closeMenu();render();window.scrollTo({top:0,behavior:"smooth"})}
-const MONTH_TABS=["stStaff","stAttendance","stOvertime","stAdvances","stSalary","stTotalPayable","stPayslip","stMonthlyReport","stAttendanceReport","stStaffList","stImport","stSettings","dashboard","sales","purchase","stockOut","quotations","salesOrders","receipts","payments","expenses","journals","cashbook","bankbook","pl","bs","inventory","depreciation","statement","recpay","gst","daybook"];
-const LIST_TABS=["sales","purchase","stockOut","quotations","salesOrders","receipts","payments","expenses","journals"];
+const MONTH_TABS=["stStaff","stAttendance","stOvertime","stAdvances","stSalary","stTotalPayable","stPayslip","stMonthlyReport","stAttendanceReport","stStaffList","stImport","stSettings","dashboard","sales","purchase","stockOut","quotations","salesOrders","receipts","payments","expenses","journals","cashbook","bankbook","pl","bs","projectProfit","inventory","depreciation","statement","recpay","gst","daybook"];
+const LIST_TABS=["sales","purchase","stockOut","quotations","salesOrders","receipts","payments","expenses","journals","projectProfit"];
 function render(){
  buildMenu();
  document.querySelectorAll(".menuItem").forEach(b=>b.classList.toggle("active",b.dataset.t===tab));
@@ -852,7 +853,7 @@ function render(){
   journals:vJournals,journalView:vJournalView,
   cashbook:()=>vBook("cash"),bankbook:()=>vBook("bank"),
   customers:()=>vParties("customer"),suppliers:()=>vParties("supplier"),items:vItems,
-  stockOut:vStockOut,assets:vAssets,assetView:vAssetView,pl:vPL,bs:vBS,inventory:vInventory,depreciation:vDepreciation,statement:vStatement,recpay:vRecPay,gst:vGST,daybook:vDayBook,settings:vSettings,users:vUsers,
+  stockOut:vStockOut,assets:vAssets,assetView:vAssetView,pl:vPL,bs:vBS,projectProfit:vProjectProfit,inventory:vInventory,depreciation:vDepreciation,statement:vStatement,recpay:vRecPay,gst:vGST,daybook:vDayBook,settings:vSettings,users:vUsers,
   stStaff:()=>stView(stVStaff),stAttendance:()=>stView(stVAtt),stOvertime:()=>stView(stVOT),
   stAdvances:()=>stView(stVAdv),stSalary:()=>stView(stVSalary),stTotalPayable:()=>stView(stVTotal),
   stPayslip:()=>stView(stVPayslip),stMonthlyReport:()=>stView(stVReport),
@@ -1983,6 +1984,8 @@ function vDashboard(){
   ${auCan("reports")?kpi("Total Payable",rp.pay,"We owe suppliers","red"):""}
   ${auCan("money")?kpi("Month Expenses",st.expenses,monthLabelText(),"red"):""}
   ${auCan("reports")?kpi("Month Net Profit",st.netProfit,"After material used, expenses & depreciation",st.netProfit<0?"red":"gold"):""}
+  ${auCan("reports")?(()=>{const top=projectProfitRows(true)[0];
+    return top?kpi("Top Project Profit",top.grossProfit,esc(top.project)+" · "+qtyFmt(top.profitPct)+"% · Menu → Reports → Project Profit",top.grossProfit<0?"red":"teal"):""})():""}
   ${auCan("assets")?kpi("Fixed Assets (NBV)",fixedAssetsSummary(todayStr()).nbv,assets.filter(a=>a.status==="Active").length+" active assets · cost − depreciation","blue"):""}
   ${auCan("salesOrders")?countKpi("Pending Sales Orders",pendingSO.length,docsError?"Run schema-quotations.sql to enable":"Balance "+money(pendingSOBal)+" · tap Menu → Sales Orders","teal"):""}
   ${auCan("quotations")?countKpi("Quotations",quotations.length,docsError?"Run schema-quotations.sql to enable":openQ.length+" open (Draft/Sent/Accepted)","purple"):""}
@@ -2147,11 +2150,12 @@ async function saveDocRow(table,payload,id){
   if(id){const{error}=await sb.from(table).update(pl).eq("id",id);return{data:{id},error}}
   return sb.from(table).insert(pl).select().single()};
  let res=await run(payload);
- if(res.error&&isMissingColumnError(res.error)&&("photos" in payload||"billing_address" in payload||"supplier_invoice_number" in payload)){
-  const{photos,billing_address,supplier_invoice_number,...rest}=payload;
+ if(res.error&&isMissingColumnError(res.error)&&("photos" in payload||"billing_address" in payload||"supplier_invoice_number" in payload||"project" in payload)){
+  const{photos,billing_address,supplier_invoice_number,project,...rest}=payload;
   const hadSupplierInv=!!String(supplier_invoice_number||"").trim();
+  const hadProject=!!String(project||"").trim();
   res=await run(rest);
-  if(!res.error){res.droppedExtras=true;if(hadSupplierInv)res.droppedSupplierInv=true}}
+  if(!res.error){res.droppedExtras=true;if(hadSupplierInv)res.droppedSupplierInv=true;if(hadProject)res.droppedProject=true}}
  return res}
 function applyBranding(){
  document.querySelectorAll("img.brandLogo").forEach(img=>{img.src="logo-erp.png"});
@@ -2205,6 +2209,82 @@ function savedTotals(lines,doc){
  const discount=r2(lines.reduce((t,li)=>t+lineDiscount(li),0));
  return{subtotal,discount,taxable:num(doc.taxable)}}
 
+
+/* ---------- PROJECTS (Project-wise Profit) ----------
+   A project is a free-text name tagged on quotation / sales order /
+   sales invoice / expense (and stock out, which already had it).
+   Same name (case-insensitive) = same project everywhere. */
+const projKey=v=>String(v||"").trim().toLowerCase();
+function allProjectNames(){
+ const map={};
+ const add=v=>{const t=String(v||"").trim();if(t&&!map[projKey(t)])map[projKey(t)]=t};
+ stockOuts.forEach(x=>add(x.project));
+ quotations.forEach(x=>add(x.project));salesOrders.forEach(x=>add(x.project));
+ invoices.forEach(x=>add(x.project));vouchers.forEach(x=>add(x.project));
+ return Object.values(map).sort((a,b)=>a.localeCompare(b));
+}
+function projectDatalistHtml(){
+ return `<datalist id="projectList">${allProjectNames().map(pr=>`<option value="${esc(pr)}">`).join("")}</datalist>`;
+}
+function projectFieldHtml(id,value){
+ return `<div><label>Project (optional — Project Profit report-inu)</label>
+  <input id="${id}" list="projectList" value="${esc(value||"")}" placeholder="Project name, e.g. Ravoof Sullia — Home Interior"></div>${projectDatalistHtml()}`;
+}
+function projectProfitRows(forceAll){
+ const all=forceAll||($("allMonths")&&$("allMonths").checked);
+ const inPeriod=d=>all||inSelMonth(d);
+ const map={};
+ const rowFor=name=>{
+  const k=projKey(name);if(!k)return null;
+  if(!map[k])map[k]={key:k,project:String(name).trim(),customers:new Set(),
+   quotationValue:0,quotationCount:0,orderValue:0,orderCount:0,
+   invoiceExGst:0,invoiceGst:0,invoiceTotal:0,invoiceCount:0,
+   received:0,advance:0,material:0,stockOutCount:0,
+   expenses:0,labour:0,expenseCount:0,
+   docs:{quotations:[],orders:[],invoices:[],stockOuts:[],expenses:[]}};
+  if(map[k].project===map[k].project.toLowerCase()&&String(name).trim()!==String(name).trim().toLowerCase())
+   map[k].project=String(name).trim();
+  return map[k]};
+ const cust=(r,partyId)=>{const n=partyName(partyId);if(n&&n!=="—")r.customers.add(n)};
+ quotations.forEach(q=>{if(!inPeriod(q.date)||q.status==="Rejected")return;
+  const r=rowFor(q.project);if(!r)return;cust(r,q.party_id);
+  r.quotationValue=r2(r.quotationValue+num(q.total));r.quotationCount++;
+  r.docs.quotations.push(q)});
+ salesOrders.forEach(o=>{if(!inPeriod(o.date)||o.status==="Cancelled")return;
+  const r=rowFor(o.project);if(!r)return;cust(r,o.party_id);
+  r.orderValue=r2(r.orderValue+num(o.total));r.orderCount++;
+  r.docs.orders.push(o)});
+ invoices.forEach(inv=>{if(inv.type!=="sales"||!inPeriod(inv.date))return;
+  const r=rowFor(inv.project);if(!r)return;cust(r,inv.party_id);
+  r.invoiceExGst=r2(r.invoiceExGst+num(inv.taxable));
+  r.invoiceGst=r2(r.invoiceGst+num(inv.cgst)+num(inv.sgst)+num(inv.igst));
+  r.invoiceTotal=r2(r.invoiceTotal+num(inv.total));r.invoiceCount++;
+  /* paid_amount = direct paid + allocated receipt vouchers (counted once) */
+  r.received=r2(r.received+num(inv.paid_amount));
+  r.docs.invoices.push(inv)});
+ /* Unallocated receipt advance tagged to a project (not yet on an invoice) */
+ vouchers.forEach(v=>{if(v.type!=="receipt"||!inPeriod(v.date))return;
+  const un=voucherUnallocated(v);if(un<=0.004)return;
+  const r=rowFor(v.project);if(!r)return;cust(r,v.party_id);
+  r.advance=r2(r.advance+un);r.received=r2(r.received+un)});
+ stockOuts.forEach(so=>{if(!inPeriod(so.date))return;
+  const r=rowFor(so.project);if(!r)return;
+  r.material=r2(r.material+stockOutValue(so));r.stockOutCount++;
+  r.docs.stockOuts.push(so)});
+ vouchers.forEach(v=>{if(v.type!=="expense"||!inPeriod(v.date))return;
+  const r=rowFor(v.project);if(!r)return;
+  r.expenses=r2(r.expenses+num(v.amount));r.expenseCount++;
+  if(/salary|labou?r|wage/i.test(v.category||""))r.labour=r2(r.labour+num(v.amount));
+  r.docs.expenses.push(v)});
+ return Object.values(map).map(r=>{
+  r.balanceReceivable=r2(r.invoiceTotal-(r.received-r.advance));
+  r.otherExpenses=r2(r.expenses-r.labour);
+  r.grossProfit=r2(r.invoiceExGst-r.material-r.expenses);
+  r.profitPct=r.invoiceExGst?r2(r.grossProfit/r.invoiceExGst*100):0;
+  r.customerList=[...r.customers].join(", ");
+  return r}).sort((a,b)=>b.grossProfit-a.grossProfit);
+}
+
 /* ---------- INVOICES ---------- */
 function nextNumber(type){
  const prefix=type==="sales"?"DEPTO-INV-":"DEPTO-PUR-";let max=0;
@@ -2218,6 +2298,7 @@ function startInvoice(type,existing){
   invForm={id:existing.id,type:existing.type,number:existing.number,date:existing.date,
    party_id:existing.party_id||"",gst_type:existing.gst_type||"CGST_SGST",
    supplier_invoice_number:existing.supplier_invoice_number||"",
+   project:existing.project||"",
    gst_percent:num(existing.gst_percent),paid_amount:directPaidAmount(existing),
    allocated_paid:allocPaid,
    paid_account:existing.paid_account||"cash",note:existing.note||"",
@@ -2228,7 +2309,7 @@ function startInvoice(type,existing){
   if(!invForm.rows.length)invForm.rows=[{item_id:"",item_name:"",hsn:"",qty:1,rate:0,discount_percent:0}];
  }else{
   invForm={id:"",type,number:nextNumber(type),date:todayStr(),party_id:"",
-   supplier_invoice_number:"",
+   supplier_invoice_number:"",project:"",
    gst_type:"CGST_SGST",gst_percent:18,paid_amount:0,allocated_paid:0,paid_account:"cash",note:"",
    billing_address:"",photos:[],
    rows:[{item_id:"",item_name:"",hsn:"",qty:1,rate:0,discount_percent:0}]};
@@ -2251,8 +2332,8 @@ function vInvoiceList(type){
   ${list.length?`<div class="scroll"><table><thead><tr><th>Number</th><th>Date</th><th>${isSales?"Customer":"Supplier"}</th>
    ${isSales?"":'<th>Supplier Invoice No</th>'}
    <th class="right">Taxable</th><th class="right">GST</th><th class="right">Total</th><th class="right">Paid</th><th class="right">Balance</th><th>Status</th><th></th></tr></thead>
-   <tbody>${list.map(i=>`<tr data-search="${esc((i.number+" "+(i.supplier_invoice_number||"")+" "+partyName(i.party_id)+" "+i.date).toLowerCase())}">
-    <td><b>${esc(i.number)}</b></td><td style="white-space:nowrap">${fmtDate(i.date)}</td><td>${esc(partyName(i.party_id))}</td>
+   <tbody>${list.map(i=>`<tr data-search="${esc((i.number+" "+(i.supplier_invoice_number||"")+" "+partyName(i.party_id)+" "+(i.project||"")+" "+i.date).toLowerCase())}">
+    <td><b>${esc(i.number)}</b>${i.project?`<br><span class="muted">${esc(i.project)}</span>`:""}</td><td style="white-space:nowrap">${fmtDate(i.date)}</td><td>${esc(partyName(i.party_id))}</td>
     ${isSales?"":`<td>${esc(i.supplier_invoice_number||"—")}</td>`}
     <td class="right">${money(i.taxable)}</td><td class="right">${money(num(i.cgst)+num(i.sgst)+num(i.igst))}</td>
     <td class="right"><b>${money(i.total)}</b></td><td class="right">${money(i.paid_amount)}</td>
@@ -2282,6 +2363,7 @@ function readInvForm(){
  invForm.gst_percent=num($("invGstPct").value);invForm.paid_amount=num($("invPaid").value);
  invForm.paid_account=$("invPaidAcct").value;invForm.note=$("invNote").value;
  if($("invBilling"))invForm.billing_address=$("invBilling").value;
+ if($("invProject"))invForm.project=$("invProject").value;
  readPhotoNotes("inv",invForm);
  invForm.rows=invForm.rows.map((r,i)=>({item_id:$("rowItem"+i).value,
   item_name:$("rowName"+i).value.trim(),hsn:$("rowHsn"+i).value.trim(),
@@ -2353,6 +2435,7 @@ function vInvoiceForm(){
   ${isSales?"":`<div><label>Supplier Invoice Number</label>
    <input id="invSupplierInvNo" value="${esc(invForm.supplier_invoice_number||"")}" placeholder="Supplier's bill / invoice no"></div>`}
   <div><label>Date</label><input id="invDate" type="date" value="${esc(invForm.date)}"></div>
+  ${projectFieldHtml("invProject",invForm.project)}
  </div>
  <div class="grid" style="margin-top:12px">
   <div><label>Quick-add ${isSales?"customer":"supplier"} — name</label><input id="qaName" placeholder="Name"></div>
@@ -2419,6 +2502,7 @@ async function saveInvoice(btn){if(!auRequireEdit())return;
   paid_amount:paid,paid_account:invForm.paid_account,
   status:invoiceStatusFor(t.total,paid),note:invForm.note,
   billing_address:String(invForm.billing_address||"").trim(),
+  project:String(invForm.project||"").trim(),
   photos:parsePhotos(invForm.photos)};
  btn.disabled=true;btn.textContent="Saving…";
  try{
@@ -2433,7 +2517,7 @@ async function saveInvoice(btn){if(!auRequireEdit())return;
    hsn:r.hsn,qty:num(r.qty),rate:num(r.rate),discount_percent:discPct(r),amount:lineNet(r)}));
   const ins=await insertLines("erp_invoice_items",lines);
   if(ins.error)throw ins.error;
-  msg(payload.number+" saved ✅"+(saved.droppedSupplierInv?" (Supplier Invoice Number save aayilla — Supabase-il schema-purchase-payment.sql run cheyyu)":saved.droppedExtras?" (Photos/address save aayilla — Supabase-il schema-photos.sql run cheyyu)":"")+(ins.discountDropped?" (Discount save aayilla — Supabase-il schema-discount.sql run cheyyu)":""),1);
+  msg(payload.number+" saved ✅"+(saved.droppedProject?" (Project save aayilla — Supabase-il schema-project.sql run cheyyu)":saved.droppedSupplierInv?" (Supplier Invoice Number save aayilla — Supabase-il schema-purchase-payment.sql run cheyyu)":saved.droppedExtras?" (Photos/address save aayilla — Supabase-il schema-photos.sql run cheyyu)":"")+(ins.discountDropped?" (Discount save aayilla — Supabase-il schema-discount.sql run cheyyu)":""),1);
   await loadAll();viewInvoice(invId);
  }catch(e){msg(e.message);btn.disabled=false;btn.textContent="Save"}
 }
@@ -2604,6 +2688,7 @@ function vInvoiceView(){
   ${docHeaderHtml(isSales?"Tax Invoice":"Purchase Bill",isSales?"Customer":"Supplier",party,inv.billing_address,
     {number:inv.number,rows:["Number: <b>"+esc(inv.number)+"</b>",
      ...(!isSales&&inv.supplier_invoice_number?["Supplier Invoice No: <b>"+esc(inv.supplier_invoice_number)+"</b>"]:[]),
+     ...(inv.project?["Project: <b>"+esc(inv.project)+"</b>"]:[]),
      "Date: <b>"+fmtDate(inv.date)+"</b>",
      "Status: <b>"+esc(inv.status||"")+"</b>"]})}
   <div class="scroll"><table class="docItems"><thead><tr><th>#</th><th>Item</th><th>HSN</th>
@@ -2677,7 +2762,7 @@ function startDoc(kind,existing){
    party_id:existing.party_id||"",gst_type:existing.gst_type||"CGST_SGST",
    gst_percent:num(existing.gst_percent),paid_amount:num(existing.paid_amount),
    paid_account:existing.paid_account||"cash",status:existing.status||cfg.statuses[0],
-   note:existing.note||"",terms:existing.terms||"",
+   note:existing.note||"",terms:existing.terms||"",project:existing.project||"",
    billing_address:existing.billing_address||"",
    photos:docPhotosOf(existing,docItemsOf(kind).filter(li=>li[cfg.itemFk]===existing.id)),
    rows:docItemsOf(kind).filter(li=>li[cfg.itemFk]===existing.id).map(li=>({item_id:li.item_id||"",
@@ -2687,7 +2772,7 @@ function startDoc(kind,existing){
   docForm={kind,id:"",number:nextDocNumber(kind),date:todayStr(),
    secondDate:addDaysStr(kind==="quotation"?15:7),party_id:"",
    gst_type:"CGST_SGST",gst_percent:18,paid_amount:0,paid_account:"cash",
-   status:cfg.statuses[0],note:"",terms:settings.terms||cfg.defaultTerms,
+   status:cfg.statuses[0],note:"",terms:settings.terms||cfg.defaultTerms,project:"",
    billing_address:"",photos:[],
    rows:[{item_id:"",item_name:"",hsn:"",qty:1,rate:0,discount_percent:0}]};
  }
@@ -2704,6 +2789,7 @@ function readDocForm(){
  docForm.status=$("docStatus").value;docForm.note=$("docNote").value;docForm.terms=$("docTerms").value;
  if($("docPaid")){docForm.paid_amount=num($("docPaid").value);docForm.paid_account=$("docPaidAcct").value}
  if($("docBilling"))docForm.billing_address=$("docBilling").value;
+ if($("docProject"))docForm.project=$("docProject").value;
  readPhotoNotes("doc",docForm);
  docForm.rows=docForm.rows.map((r,i)=>({item_id:$("dRowItem"+i).value,
   item_name:$("dRowName"+i).value.trim(),hsn:$("dRowHsn"+i).value.trim(),
@@ -2762,6 +2848,7 @@ function vDocForm(kind){
   <div><label>${cfg.secondLabel}</label><input id="docSecondDate" type="date" value="${esc(docForm.secondDate)}"></div>
   <div><label>Status</label><select id="docStatus">
    ${cfg.statuses.map(st=>`<option ${st===docForm.status?"selected":""}>${st}</option>`).join("")}</select></div>
+  ${projectFieldHtml("docProject",docForm.project)}
  </div>
  <div class="grid" style="margin-top:12px">
   <div><label>Quick-add customer — name</label><input id="dqaName" placeholder="Name"></div>
@@ -2820,6 +2907,7 @@ async function saveDoc(btn){if(!auRequireEdit())return;
   party_id:docForm.party_id,taxable:t.taxable,cgst:t.cgst,sgst:t.sgst,igst:t.igst,
   gst_percent:num(docForm.gst_percent),gst_type:docForm.gst_type,total:t.total,
   status:docForm.status,note:docForm.note,terms:docForm.terms,
+  project:String(docForm.project||"").trim(),
   billing_address:String(docForm.billing_address||"").trim(),
   photos:parsePhotos(docForm.photos)};
  if(isQ)payload.valid_until=docForm.secondDate||null;
@@ -2838,7 +2926,7 @@ async function saveDoc(btn){if(!auRequireEdit())return;
    hsn:r.hsn,qty:num(r.qty),rate:num(r.rate),discount_percent:discPct(r),amount:lineNet(r)}));
   const ins=await insertLines(cfg.itemTable,lines);
   if(ins.error)throw ins.error;
-  msg(payload.number+" saved ✅"+(saved.droppedExtras?" (Photos/address save aayilla — Supabase-il schema-photos.sql run cheyyu)":"")+(ins.discountDropped?" (Discount save aayilla — Supabase-il schema-discount.sql run cheyyu)":""),1);
+  msg(payload.number+" saved ✅"+(saved.droppedProject?" (Project save aayilla — Supabase-il schema-project.sql run cheyyu)":saved.droppedExtras?" (Photos/address save aayilla — Supabase-il schema-photos.sql run cheyyu)":"")+(ins.discountDropped?" (Discount save aayilla — Supabase-il schema-discount.sql run cheyyu)":""),1);
   await loadAll();viewDoc(docForm.kind,docId);
  }catch(e){msg(e.message);btn.disabled=false;btn.textContent="Save"}
 }
@@ -2863,8 +2951,8 @@ function vDocList(kind){
    <th>${cfg.secondLabel}</th>${isQ?"":"<th>Quotation</th>"}
    <th class="right">Total</th>${isQ?"":`<th class="right">Advance</th><th class="right">Balance</th>`}
    <th>Status</th><th></th></tr></thead>
-   <tbody>${list.map(d=>`<tr data-search="${esc((d.number+" "+partyName(d.party_id)+" "+d.date+" "+(d.status||"")+" "+(d.quotation_number||"")).toLowerCase())}">
-    <td><b>${esc(d.number)}</b></td><td style="white-space:nowrap">${fmtDate(d.date)}</td><td>${esc(partyName(d.party_id))}</td>
+   <tbody>${list.map(d=>`<tr data-search="${esc((d.number+" "+partyName(d.party_id)+" "+(d.project||"")+" "+d.date+" "+(d.status||"")+" "+(d.quotation_number||"")).toLowerCase())}">
+    <td><b>${esc(d.number)}</b>${d.project?`<br><span class="muted">${esc(d.project)}</span>`:""}</td><td style="white-space:nowrap">${fmtDate(d.date)}</td><td>${esc(partyName(d.party_id))}</td>
     <td style="white-space:nowrap">${fmtDate(isQ?d.valid_until:d.delivery_date)}</td>
     ${isQ?"":`<td>${esc(d.quotation_number||"—")}</td>`}
     <td class="right"><b>${money(d.total)}</b></td>
@@ -2902,7 +2990,7 @@ async function convertQuotation(id,btn){if(!auRequireEdit())return;
    taxable:num(q.taxable),cgst:num(q.cgst),sgst:num(q.sgst),igst:num(q.igst),
    gst_percent:num(q.gst_percent),gst_type:q.gst_type||"CGST_SGST",total:num(q.total),
    paid_amount:0,paid_account:"cash",status:"Pending",note:q.note||"",terms:q.terms||"",
-   billing_address:q.billing_address||"",
+   project:q.project||"",billing_address:q.billing_address||"",
    photos:docPhotosOf(q,qItems.filter(li=>li.quotation_id===q.id))};
   const savedSO=await saveDocRow("erp_sales_orders",payload,"");
   if(savedSO.error)throw savedSO.error;soId=savedSO.data.id;
@@ -2942,7 +3030,7 @@ async function invoiceFromOrder(id,btn){if(!auRequireEdit())return;
    status:paid>=total&&total>0?"Paid":paid>0?"Partial":"Unpaid",
    note:("Sales Order "+o.number+(o.quotation_number?" · Quotation "+o.quotation_number:"")+
     (o.note?" · "+o.note:"")),
-   billing_address:o.billing_address||"",
+   project:o.project||"",billing_address:o.billing_address||"",
    photos:docPhotosOf(o,soItems.filter(li=>li.sales_order_id===o.id))};
   const savedInv=await saveDocRow("erp_invoices",payload,"");
   if(savedInv.error)throw savedInv.error;invId=savedInv.data.id;
@@ -2992,6 +3080,7 @@ function vDocView(kind){
      ...(!isQ&&d.quotation_number?["Quotation: <b>"+esc(d.quotation_number)+"</b>"]:[]),
      ...(isQ&&linkedSO?["Sales Order: <b>"+esc(linkedSO.number)+"</b>"]:[]),
      ...(!isQ&&d.invoice_number?["Invoice: <b>"+esc(d.invoice_number)+"</b>"]:[]),
+     ...(d.project?["Project: <b>"+esc(d.project)+"</b>"]:[]),
      "Status: <b>"+esc(d.status||"")+"</b>"]})}
   <div class="scroll"><table class="docItems"><thead><tr><th>#</th><th>Item</th><th>HSN</th>
    <th class="right">Qty</th><th class="right">Rate</th><th class="right">Discount %</th><th class="right">Amount</th></tr></thead>
@@ -3150,6 +3239,7 @@ function voucherFormHtml(){
    <option value="bank" ${(v.transfer_to||"bank")==="bank"?"selected":""}>Bank</option>
    <option value="cash" ${v.transfer_to==="cash"?"selected":""}>Cash</option></select></div>`:""}
   <div><label>Note (optional)</label><input id="vNote" value="${esc(v.note||"")}" placeholder="Note"></div>
+  ${projectFieldHtml("vProject",v.project)}
  </div>
  ${type==="receipt"||type==="payment"?`<div id="allocPanel">${allocPanelHtml(type,v.party_id||"",num(v.amount),
    editVoucherId?Object.fromEntries(allocationsOf(v).map(a=>[a.invoice_id,a.amount])):null,
@@ -3168,6 +3258,7 @@ async function saveVoucher(btn){if(!auRequireEdit())return;
   account:$("vAccount").value,
   category:$("vCat")?(($("vCatCustom")&&$("vCatCustom").value.trim())||$("vCat").value):"",
   note:$("vNote").value.trim(),
+  project:$("vProject")?$("vProject").value.trim():"",
   transfer_to:type==="transfer"?$("vTransferTo").value:null,
   allocations,invoice_id:allocations.length?allocations[0].invoice_id:null};
  if(!payload.date)return msg("Date select cheyyu.");
@@ -3189,9 +3280,10 @@ async function saveVoucher(btn){if(!auRequireEdit())return;
  btn.disabled=true;
  let res=editVoucherId?await sb.from("erp_vouchers").update(payload).eq("id",editVoucherId)
                         :await sb.from("erp_vouchers").insert(payload);
- let droppedAlloc=false;
+ let droppedAlloc=false,droppedProject=false;
  if(res.error&&isMissingColumnError(res.error)){
-  const{allocations:_a,invoice_id:_i,...rest}=payload;
+  const{allocations:_a,invoice_id:_i,project:_p,...rest}=payload;
+  droppedProject=!!String(_p||"").trim();
   res=editVoucherId?await sb.from("erp_vouchers").update(rest).eq("id",editVoucherId)
                    :await sb.from("erp_vouchers").insert(rest);
   if(!res.error)droppedAlloc=true;
@@ -3203,7 +3295,9 @@ async function saveVoucher(btn){if(!auRequireEdit())return;
    return msg("Voucher saved, pakshe bill/invoice update fail aayi: "+err.message)}
  }
  editVoucherId="";
- msg("Saved ✅"+(droppedAlloc&&allocations.length
+ msg("Saved ✅"+(droppedProject
+  ?" (Project save aayilla — Supabase-il schema-project.sql run cheyyu)"
+  :droppedAlloc&&allocations.length
   ?" (Allocation save aayilla — Supabase-il schema-purchase-payment.sql run cheyyu)":""),1);
  await reload();
 }
@@ -3222,13 +3316,13 @@ function voucherRowsHtml(list){
  const tot=list.reduce((t,v)=>t+num(v.amount),0);
  return `<div class="scroll"><table><thead><tr><th>Date</th><th>Type</th><th>Party / Category</th>
   <th>Account</th><th>Note</th><th class="right">Amount</th><th></th></tr></thead>
- <tbody>${list.map(v=>`<tr data-search="${esc((v.type+" "+partyName(v.party_id)+" "+(v.category||"")+" "+(v.note||"")+" "+allocSummaryText(v)+" "+v.date).toLowerCase())}">
+ <tbody>${list.map(v=>`<tr data-search="${esc((v.type+" "+partyName(v.party_id)+" "+(v.category||"")+" "+(v.project||"")+" "+(v.note||"")+" "+allocSummaryText(v)+" "+v.date).toLowerCase())}">
   <td style="white-space:nowrap">${fmtDate(v.date)}</td><td><b>${esc(v.type[0].toUpperCase()+v.type.slice(1))}</b></td>
   <td>${v.party_id?esc(partyName(v.party_id)):esc(v.category||"—")}${v.party_id&&v.category?" · "+esc(v.category):""}
    ${allocSummaryText(v)?`<br><span class="muted">${esc(allocSummaryText(v))}</span>`:""}
    ${(v.type==="receipt"||v.type==="payment")&&voucherUnallocated(v)>0.004?`<br><span class="muted">Unallocated advance: ${money(voucherUnallocated(v))}</span>`:""}</td>
   <td>${esc(v.account)}${v.type==="transfer"?" → "+esc(v.transfer_to||""):""}</td>
-  <td>${esc(v.note||"—")}</td><td class="right"><b>${money(v.amount)}</b></td>
+  <td>${esc(v.note||"—")}${v.project?`<br><span class="muted">Project: ${esc(v.project)}</span>`:""}</td><td class="right"><b>${money(v.amount)}</b></td>
   <td style="white-space:nowrap"><button class="small ghost" onclick="editVoucher('${v.id}')">Edit</button>
   <button class="small danger" onclick="deleteVoucher('${v.id}')">Delete</button></td></tr>`).join("")}</tbody>
  <tfoot><tr class="tot"><td colspan="5">Total (${list.length})</td><td class="right">${money(tot)}</td><td></td></tr></tfoot></table></div>`;
@@ -3954,6 +4048,113 @@ function vDepreciation(){
   +"\nDepreciation for month: "+money(totDep)
   +"\nFixed Assets NBV: "+money(fa.nbv)
   +" (Cost "+money(fa.gross)+" − Accumulated "+money(fa.accum)+")");
+}
+
+
+/* ---------- PROJECT-WISE PROFIT REPORT ----------
+   Gross Profit = Invoice value (ex-GST) − Material stock-out value
+   − Project expenses (incl. salary/labour tagged to the project).
+   Received = invoice paid_amount (direct + allocated receipts, once)
+   + unallocated receipt advance tagged to the project. */
+function vProjectProfit(){
+ const all=$("allMonths").checked;
+ const period=all?"All months":monthLabelText();
+ const rows=projectProfitRows(false);
+ const names=allProjectNames();
+ if(projProfitProject&&!rows.some(r=>r.key===projKey(projProfitProject)))
+  projProfitProject="";
+ const sel=rows.find(r=>r.key===projKey(projProfitProject))||null;
+ const tot=rows.reduce((t,r)=>{["quotationValue","orderValue","invoiceExGst","invoiceGst",
+  "invoiceTotal","received","balanceReceivable","material","expenses","labour","grossProfit"]
+  .forEach(k=>t[k]=r2((t[k]||0)+r[k]));return t},{});
+ const totPct=tot.invoiceExGst?r2(tot.grossProfit/tot.invoiceExGst*100):0;
+ const controls=`<div class="card noPrint"><h3>Project Profit</h3>
+  <p class="muted">Project select cheythaal detail kaanam. Period: mukalile Month/Year,
+  allenkil <b>All months</b> tick cheyyu (ippol: <b>${esc(period)}</b>).
+  Project name quotation / sales order / invoice / expense / stock out-il same aayi kodukku.</p>
+  <div class="grid"><div><label>Project</label>
+   <select onchange="projProfitProject=this.value;render()">
+    <option value="">— All projects (summary) —</option>
+    ${names.map(pr=>`<option value="${esc(pr)}" ${projKey(pr)===projKey(projProfitProject)?"selected":""}>${esc(pr)}</option>`).join("")}
+   </select></div></div></div>`;
+ const summary=`<div class="scroll"><table><thead><tr><th>Project</th><th>Customer</th>
+   <th class="right">Quotation</th><th class="right">Invoice (ex-GST)</th>
+   <th class="right">GST</th><th class="right">Invoice Total</th>
+   <th class="right">Received</th><th class="right">Balance Receivable</th>
+   <th class="right">Material (Stock Out)</th><th class="right">Expenses</th>
+   <th class="right">Gross Profit</th><th class="right">Profit %</th></tr></thead>
+  <tbody>${rows.map(r=>`<tr>
+   <td><b>${esc(r.project)}</b></td><td>${esc(r.customerList||"—")}</td>
+   <td class="right">${money(r.quotationValue)}</td>
+   <td class="right">${money(r.invoiceExGst)}</td>
+   <td class="right">${money(r.invoiceGst)}</td>
+   <td class="right"><b>${money(r.invoiceTotal)}</b></td>
+   <td class="right">${money(r.received)}</td>
+   <td class="right">${money(r.balanceReceivable)}</td>
+   <td class="right">${money(r.material)}</td>
+   <td class="right">${money(r.expenses)}</td>
+   <td class="right"><b style="color:${r.grossProfit<0?"var(--red)":"var(--green3)"}">${money(r.grossProfit)}</b></td>
+   <td class="right"><b>${qtyFmt(r.profitPct)}%</b></td></tr>`).join("")
+   ||`<tr><td colspan="12" class="muted center" style="padding:26px">No projects in ${esc(period)}.
+   Quotation / invoice / expense / stock out-il <b>Project</b> name koduthaal ivide varum.</td></tr>`}
+  </tbody>${rows.length?`<tfoot><tr class="tot"><td colspan="2">Total (${rows.length} projects)</td>
+   <td class="right">${money(tot.quotationValue)}</td>
+   <td class="right">${money(tot.invoiceExGst)}</td>
+   <td class="right">${money(tot.invoiceGst)}</td>
+   <td class="right">${money(tot.invoiceTotal)}</td>
+   <td class="right">${money(tot.received)}</td>
+   <td class="right">${money(tot.balanceReceivable)}</td>
+   <td class="right">${money(tot.material)}</td>
+   <td class="right">${money(tot.expenses)}</td>
+   <td class="right">${money(tot.grossProfit)}</td>
+   <td class="right">${qtyFmt(totPct)}%</td></tr></tfoot>`:""}</table></div>`;
+ let detail="";
+ if(sel){
+  const docRows=[
+   ...sel.docs.quotations.map(q=>({date:q.date,desc:"Quotation "+q.number+" · "+partyName(q.party_id)+" · "+(q.status||""),amt:num(q.total)})),
+   ...sel.docs.orders.map(o=>({date:o.date,desc:"Sales Order "+o.number+" · "+partyName(o.party_id)+" · "+(o.status||""),amt:num(o.total)})),
+   ...sel.docs.invoices.map(i=>({date:i.date,desc:"Invoice "+i.number+" · "+partyName(i.party_id)+" · ex-GST "+money(i.taxable)+" + GST "+money(num(i.cgst)+num(i.sgst)+num(i.igst))+" · Paid "+money(i.paid_amount),amt:num(i.total)})),
+   ...sel.docs.stockOuts.map(so=>({date:so.date,desc:"Stock Out · "+(so.item_name||"")+" × "+qtyFmt(so.qty)+(so.notes?" · "+so.notes:""),amt:-stockOutValue(so)})),
+   ...sel.docs.expenses.map(v=>({date:v.date,desc:"Expense · "+(v.category||"")+(v.note?" · "+v.note:""),amt:-num(v.amount)}))]
+   .sort((a,b)=>(a.date||"").localeCompare(b.date||""));
+  detail=`<h4 class="tformatTitle">Project Detail — ${esc(sel.project)}${sel.customerList?" · "+esc(sel.customerList):""}</h4>`
+   +reportTable([
+    ["Quotation value ("+sel.quotationCount+")",sel.quotationValue],
+    ["Sales Order value ("+sel.orderCount+")",sel.orderValue],
+    ["Invoice value ex-GST ("+sel.invoiceCount+")",sel.invoiceExGst],
+    ["GST on invoices",sel.invoiceGst],
+    ["Invoice total (incl. GST)",sel.invoiceTotal,true],
+    ["Amount received"+(sel.advance?" (incl. advance "+money(sel.advance)+")":""),sel.received],
+    ["Balance receivable",sel.balanceReceivable],
+    ["Less: Material stock-out value ("+sel.stockOutCount+" entries)",-sel.material],
+    ["Less: Salary / Labour expenses",-sel.labour],
+    ["Less: Other project expenses",-sel.otherExpenses],
+    ["Gross Profit",sel.grossProfit,true]])
+   +`<p class="words"><span>Profit %:</span> <b>${qtyFmt(sel.profitPct)}%</b> of invoice value (ex-GST).</p>`
+   +(docRows.length?`<div class="scroll"><table><thead><tr><th>Date</th><th>Entry</th>
+     <th class="right">Amount</th></tr></thead><tbody>
+     ${docRows.map(d=>`<tr><td style="white-space:nowrap">${fmtDate(d.date)}</td>
+      <td>${esc(d.desc)}</td><td class="right">${money(d.amt)}</td></tr>`).join("")}
+     </tbody></table></div>`:"");
+ }
+ const inner=summary+detail+`<p class="words"><span>Note:</span>
+  Gross Profit = Invoice value (ex-GST) − Material stock-out value (at average purchase rate)
+  − Project expenses. Salary/labour expense-il category <b>Salary</b> aakki project tag cheythaal
+  detail-il separate kaanam. Received = invoice paid (direct + allocated receipt, oru thavana mathram)
+  + project-tagged unallocated advance. Rejected quotations / cancelled sales orders ozhivaakki.
+  Project name ella entry-ilum same spelling-il kodukku.</p>`;
+ const share="Project Profit Report — "+period
+  +(sel?"\nProject: "+sel.project
+    +"\nQuotation: "+money(sel.quotationValue)
+    +"\nInvoice ex-GST: "+money(sel.invoiceExGst)+" + GST "+money(sel.invoiceGst)
+    +"\nReceived: "+money(sel.received)+" · Balance: "+money(sel.balanceReceivable)
+    +"\nMaterial: "+money(sel.material)+" · Expenses: "+money(sel.expenses)
+    +"\nGross Profit: "+money(sel.grossProfit)+" ("+qtyFmt(sel.profitPct)+"%)"
+   :rows.map(r=>"\n"+r.project+": Invoice "+money(r.invoiceTotal)
+     +" · Received "+money(r.received)
+     +" · Gross Profit "+money(r.grossProfit)+" ("+qtyFmt(r.profitPct)+"%)").join("")
+    +"\nTotal Gross Profit: "+money(tot.grossProfit||0));
+ return controls+reportShell("Project Profit Report",period,inner,share);
 }
 
 /* ---------- INVENTORY REPORT ---------- */
