@@ -1802,17 +1802,72 @@ function partyBalance(p,upto){
    bal+=p.type==="customer"?(l.debit-l.credit):(l.credit-l.debit)})});
  return r2(bal);
 }
+/* Stock entries = master items PLUS free-text purchase lines.
+   BUG FIX: purchase lines typed as free text (no master item selected,
+   item_id null) used to be excluded from stock completely, so they never
+   showed in Inventory Report / Stock Report and never hit Balance Sheet
+   Closing Stock. Now every purchase line counts: matched by item_id,
+   or by normalised item name when item_id is missing / item was deleted.
+   Free-text names with no master item become synthetic stock entries. */
+const normItemName=v=>String(v||"").trim().toLowerCase().replace(/\s+/g," ");
+function lineMatchesStock(li,it){
+ if(!it)return false;
+ const masterIds=new Set(items.map(x=>x.id));
+ if(it.synthetic)
+  return normItemName(li.item_name)===normItemName(it.name)
+   &&!(li.item_id&&masterIds.has(li.item_id));
+ if(li.item_id===it.id)return true;
+ /* free-text line (or deleted master) with the same name as a master item */
+ return normItemName(li.item_name)===normItemName(it.name)
+  &&!(li.item_id&&masterIds.has(li.item_id));
+}
+function stockEntries(){
+ const masterNames=new Set(items.map(x=>normItemName(x.name)));
+ const masterIds=new Set(items.map(x=>x.id));
+ const extra={};
+ const addExtra=(name,hsn)=>{
+  const key=normItemName(name);if(!key||masterNames.has(key)||extra[key])return;
+  extra[key]={id:"name:"+key,name:String(name).trim(),hsn:hsn||"",unit:"Nos",
+   rate:0,gst_percent:0,opening_stock:0,synthetic:true}};
+ invItems.forEach(li=>{
+  const inv=invById(li.invoice_id);
+  if(!inv||inv.type!=="purchase")return;
+  if(li.item_id&&masterIds.has(li.item_id))return;
+  addExtra(li.item_name,li.hsn)});
+ stockOuts.forEach(so=>{
+  if(so.item_id&&masterIds.has(so.item_id))return;
+  addExtra(so.item_name,"")});
+ return [...items,...Object.values(extra).sort((a,b)=>a.name.localeCompare(b.name))];
+}
+function stockEntryById(id){
+ return stockEntries().find(x=>x.id===id)||null;
+}
 function purchaseQty(it,from,upto){
  let q=0;
- invItems.forEach(li=>{if(li.item_id!==it.id)return;const inv=invById(li.invoice_id);
+ invItems.forEach(li=>{if(!lineMatchesStock(li,it))return;const inv=invById(li.invoice_id);
   if(!inv||inv.type!=="purchase")return;
   if(from&&inv.date<from)return;if(upto&&inv.date>upto)return;
   q+=num(li.qty)});
  return r2(q);
 }
+function purchaseValue(it,from,upto){
+ let amt=0;
+ invItems.forEach(li=>{if(!lineMatchesStock(li,it))return;const inv=invById(li.invoice_id);
+  if(!inv||inv.type!=="purchase")return;
+  if(from&&inv.date<from)return;if(upto&&inv.date>upto)return;
+  amt+=li.amount!=null?num(li.amount)
+   :num(li.qty)*num(li.rate)*(1-Math.min(100,Math.max(0,num(li.discount_percent)))/100)});
+ return r2(amt);
+}
 function stockOutQty(it,from,upto,excludeId){
  let q=0;
- stockOuts.forEach(so=>{if(so.item_id!==it.id)return;if(excludeId&&so.id===excludeId)return;
+ stockOuts.forEach(so=>{
+  const match=so.item_id===it.id
+   ||(!it.synthetic&&normItemName(so.item_name)===normItemName(it.name)
+      &&!(so.item_id&&items.some(x=>x.id===so.item_id)))
+   ||(it.synthetic&&normItemName(so.item_name)===normItemName(it.name)
+      &&!(so.item_id&&items.some(x=>x.id===so.item_id)));
+  if(!match)return;if(excludeId&&so.id===excludeId)return;
   if(from&&so.date<from)return;if(upto&&so.date>upto)return;
   q+=num(so.qty)});
  return r2(q);
@@ -1824,16 +1879,12 @@ function itemStock(it,upto){
 /* Weighted-average purchase rate (discounted line amount / qty);
    falls back to the item master rate when nothing was purchased yet. */
 function itemAvgRate(it,upto){
- let qty=0,amt=0;
- invItems.forEach(li=>{if(li.item_id!==it.id)return;const inv=invById(li.invoice_id);
-  if(!inv||inv.type!=="purchase")return;if(upto&&inv.date>upto)return;
-  qty+=num(li.qty);
-  amt+=li.amount!=null?num(li.amount)
-    :num(li.qty)*num(li.rate)*(1-Math.min(100,Math.max(0,num(li.discount_percent)))/100)});
+ const qty=purchaseQty(it,null,upto),amt=purchaseValue(it,null,upto);
  return qty>0?r2(amt/qty):num(it.rate);
 }
 function stockOutValue(so){
- const it=items.find(x=>x.id===so.item_id);
+ const it=items.find(x=>x.id===so.item_id)
+  ||stockEntries().find(x=>normItemName(x.name)===normItemName(so.item_name));
  return r2(num(so.qty)*(it?itemAvgRate(it,so.date):0));
 }
 function voucherEffect(v,acct){
@@ -1900,7 +1951,7 @@ function receivablePayable(upto){
   else{if(b>0)pay+=b;else suppAdv+=-b}});
  return{rec:r2(rec),pay:r2(pay),custAdv:r2(custAdv),suppAdv:r2(suppAdv)};
 }
-function stockValue(upto){return r2(items.reduce((t,it)=>t+Math.max(itemStock(it,upto),0)*itemAvgRate(it,upto),0))}
+function stockValue(upto){return r2(stockEntries().reduce((t,it)=>t+Math.max(itemStock(it,upto),0)*itemAvgRate(it,upto),0))}
 
 /* ---------- FIXED ASSETS & DEPRECIATION ----------
  Standards used (presets, editable per asset):
@@ -2002,7 +2053,7 @@ function vDashboard(){
  const pendingSOBal=pendingSO.reduce((t,o)=>t+num(o.total)-num(o.paid_amount),0);
  const openQ=quotations.filter(q=>q.status==="Draft"||q.status==="Sent"||q.status==="Accepted");
  const countKpi=(label,val,sub,cls)=>`<div class="kpi ${cls||""}"><div class="klabel">${label}</div><div class="kval">${val}</div><div class="ksub">${sub}</div></div>`;
- const low=items.map(it=>({it,stock:itemStock(it)})).filter(x=>x.stock<=2)
+ const low=stockEntries().map(it=>({it,stock:itemStock(it)})).filter(x=>x.stock<=2)
    .sort((a,b)=>a.stock-b.stock);
  return `
  <div class="kpis">
@@ -2455,7 +2506,7 @@ function vInvoiceForm(){
  return `<div class="card"><h3>${invForm.id?"Edit":"New"} ${isSales?"Sales Invoice":"Purchase Bill"}</h3>
  <p class="shareNote">${isSales
   ?"Sales = <b>Service</b> — invoice cheyyumbol stock kurayilla, negative stock varilla."
-  :"Purchase = <b>Stock</b> — purchase cheyyunnath stock aayi Balance Sheet-il nilkkum; project-inu use cheyyumbol Menu → Purchase → Manual Stock Out cheyyu."}</p>
+  :"Purchase = <b>Stock</b> — item select cheythathum free-text aayi type cheythathum stock aayi Inventory Report-ilum Balance Sheet Closing Stock-ilum varum; free-text item save cheyyumbol master item aayi auto-create aavum. Project-inu use cheyyumbol Menu → Purchase → Manual Stock Out cheyyu."}</p>
  <div class="grid">
   <div><label>${isSales?"Customer":"Supplier"}</label><select id="invParty" onchange="onInvPartyPick()">
    <option value="">— Select ${isSales?"customer":"supplier"} —</option>
@@ -2508,6 +2559,22 @@ function vInvoiceForm(){
  <p class="shareNote">Amount paid directly here goes into the Cash/Bank book. Money received/paid later through a ${isSales?"Receipt":"Payment"} voucher should be allocated to this ${isSales?"invoice":"bill"} in that voucher (FIFO) — it then updates Paid/Balance here automatically. Don't enter the same money in both places.</p>
  </div>`;
 }
+/* Free-text purchase item -> auto-create master item (same name = reuse),
+   so stock tracking / stock out work by item_id from now on. Existing
+   free-text purchases already show in stock by name (stockEntries). */
+async function ensureMasterItem(name,hsn,rate,gstPercent){
+ const key=normItemName(name);if(!key)return null;
+ const existing=items.find(x=>normItemName(x.name)===key);
+ if(existing)return existing;
+ try{
+  const{data,error}=await sb.from("erp_items").insert({
+   name:String(name).trim(),hsn:hsn||"",unit:"Nos",
+   rate:num(rate),gst_percent:num(gstPercent),opening_stock:0}).select().single();
+  if(error||!data)return null;
+  items.push(data);items.sort((a,b)=>a.name.localeCompare(b.name));
+  return data;
+ }catch(e){return null}
+}
 async function saveInvoice(btn){if(!auRequireEdit())return;
  readInvForm();
  if(!invForm.party_id)return msg("Party select cheyyu (or quick-add).");
@@ -2542,6 +2609,14 @@ async function saveInvoice(btn){if(!auRequireEdit())return;
   if(invForm.id){
    const del=await sb.from("erp_invoice_items").delete().eq("invoice_id",invId);
    if(del.error)throw del.error;
+  }
+  if(invForm.type==="purchase"){
+   for(const r of rows){
+    if(!r.item_id&&String(r.item_name||"").trim()){
+     const made=await ensureMasterItem(r.item_name,r.hsn,r.rate,invForm.gst_percent);
+     if(made){r.item_id=made.id;r.item_name=made.name}
+    }
+   }
   }
   const lines=rows.map(r=>({invoice_id:invId,item_id:r.item_id||null,item_name:r.item_name,
    hsn:r.hsn,qty:num(r.qty),rate:num(r.rate),discount_percent:discPct(r),amount:lineNet(r)}));
@@ -3797,6 +3872,7 @@ async function deleteParty(id){if(!auRequireEdit())return;
 /* ---------- ITEMS / STOCK ---------- */
 function vItems(){
  const it=items.find(x=>x.id===editItemId)||{};
+ const entries=stockEntries();
  return `<div class="card"><h3>${editItemId?"Edit":"Add"} Item</h3>
  <div class="grid">
   <div><label>Item Name *</label><input id="iName" value="${esc(it.name||"")}" placeholder="Item name"></div>
@@ -3809,14 +3885,14 @@ function vItems(){
  <div class="rowBtns"><button onclick="saveItem(this)">💾 Save Item</button>
  ${editItemId?`<button class="ghost" onclick="editItemId='';render()">Cancel edit</button>`:""}</div>
  <p class="shareNote">Current stock = opening stock + purchase qty − manual stock out qty. <b>Sales is service — sales invoice stock kurakkilla.</b> Stock value = current stock × average purchase rate (purchase illenkil item rate).</p></div>
- <div class="card"><h3>Items / Stock (${items.length}) · Stock value ${money(stockValue())}</h3>
+ <div class="card"><h3>Items / Stock (${entries.length}) · Stock value ${money(stockValue())}</h3>
  ${searchBox("Search item, HSN…")}
- ${items.length?`<div class="scroll"><table><thead><tr><th>Item</th><th>HSN</th><th>Unit</th>
+ ${entries.length?`<div class="scroll"><table><thead><tr><th>Item</th><th>HSN</th><th>Unit</th>
    <th class="right">Rate</th><th class="right">GST %</th><th class="right">Opening</th>
    <th class="right">Purchase Qty</th><th class="right">Stock Out Qty</th>
    <th class="right">Current Stock</th><th class="right">Avg Rate</th><th class="right">Stock Value</th><th></th></tr></thead>
-  <tbody>${items.map(x=>{const s=itemStock(x);return`<tr data-search="${esc((x.name+" "+(x.hsn||"")).toLowerCase())}">
-   <td><b>${esc(x.name)}</b></td><td>${esc(x.hsn||"—")}</td><td>${esc(x.unit||"Nos")}</td>
+  <tbody>${entries.map(x=>{const s=itemStock(x);return`<tr data-search="${esc((x.name+" "+(x.hsn||"")).toLowerCase())}">
+   <td><b>${esc(x.name)}</b>${x.synthetic?`<br><span class="muted">Purchase-il ninnu auto</span>`:""}</td><td>${esc(x.hsn||"—")}</td><td>${esc(x.unit||"Nos")}</td>
    <td class="right">${money(x.rate)}</td><td class="right">${qtyFmt(x.gst_percent)}%</td>
    <td class="right">${qtyFmt(x.opening_stock)}</td>
    <td class="right">${qtyFmt(purchaseQty(x))}</td>
@@ -3824,10 +3900,10 @@ function vItems(){
    <td class="right"><span class="pill ${s<=0?"unpaid":s<=2?"partial":"paid"}">${qtyFmt(s)}</span></td>
    <td class="right">${money(itemAvgRate(x))}</td>
    <td class="right">${money(Math.max(s,0)*itemAvgRate(x))}</td>
-   <td style="white-space:nowrap"><button class="small ghost" onclick="editItemId='${x.id}';render();window.scrollTo({top:0})">Edit</button>
-   <button class="small danger" onclick="deleteItem('${x.id}')">Delete</button></td></tr>`}).join("")}</tbody></table></div>`
+   <td style="white-space:nowrap">${x.synthetic?`<span class="muted">Auto item</span>`:`<button class="small ghost" onclick="editItemId='${x.id}';render();window.scrollTo({top:0})">Edit</button>
+   <button class="small danger" onclick="deleteItem('${x.id}')">Delete</button>`}</td></tr>`}).join("")}</tbody></table></div>`
  :`<div class="emptyState"><div class="emptyTitle">No items yet</div>
-   <p class="muted">Add items above, then pick them on purchase bills to build stock. Sales invoices are service and never reduce stock; use Manual Stock Out when material goes to a project.</p></div>`}
+   <p class="muted">Purchase bill-il item select cheythathum free-text aayi type cheythathum ivide stock aayi kaanum. Sales invoices are service and never reduce stock; use Manual Stock Out when material goes to a project.</p></div>`}
  </div>`;
 }
 async function saveItem(btn){if(!auRequireEdit())return;
@@ -3842,7 +3918,7 @@ async function saveItem(btn){if(!auRequireEdit())return;
  editItemId="";msg(payload.name+" saved ✅",1);await reload();
 }
 async function deleteItem(id){if(!auRequireEdit())return;
- if(!confirm("Delete this item? Past invoice lines will stay as text, but stock tracking for it stops."))return;
+ if(!confirm("Delete this item? Past purchase lines will stay and keep showing in stock by item name."))return;
  const{error}=await sb.from("erp_items").delete().eq("id",id);
  if(error)return msg(error.message);msg("Deleted ✅",1);await reload()}
 
@@ -3860,10 +3936,11 @@ function stockOutErrorHtml(){
 }
 function stockOutAvailable(it){
  const editing=stockOuts.find(x=>x.id===editStockOutId);
- return r2(itemStock(it)+(editing&&editing.item_id===it.id?num(editing.qty):0));
+ return r2(itemStock(it)+(editing&&(editing.item_id===it.id
+  ||normItemName(editing.item_name)===normItemName(it.name))?num(editing.qty):0));
 }
 function stockOutAvailText(itemId){
- const it=items.find(x=>x.id===itemId);if(!it)return"Item select cheyyu.";
+ const it=stockEntryById(itemId);if(!it)return"Item select cheyyu.";
  const avail=stockOutAvailable(it);
  return "Available stock: "+qtyFmt(avail)+" "+(it.unit||"Nos")+" · Avg rate "+money(itemAvgRate(it));
 }
@@ -3893,7 +3970,7 @@ function vStockOut(){
   <div><label>Date</label><input id="soDate" type="date" value="${esc(so.date||todayStr())}"></div>
   <div><label>Item *</label><select id="soItem" onchange="onStockOutItem()">
    <option value="">— Select item —</option>
-   ${items.map(it=>`<option value="${it.id}" ${it.id===so.item_id?"selected":""}>${esc(it.name)} (stock ${qtyFmt(itemStock(it))} ${esc(it.unit||"Nos")})</option>`).join("")}</select>
+   ${stockEntries().map(it=>`<option value="${esc(it.id)}" ${it.id===so.item_id?"selected":""}>${esc(it.name)} (stock ${qtyFmt(itemStock(it))} ${esc(it.unit||"Nos")})</option>`).join("")}</select>
    <p class="muted" id="soAvail" style="margin:6px 0 0">${esc(stockOutAvailText(so.item_id||""))}</p></div>
   <div><label>Qty *</label><input id="soQty" type="number" step="any" min="0" value="${so.qty??""}" placeholder="Qty"></div>
   <div><label>Project Name *</label><input id="soProject" value="${esc(so.project||"")}" placeholder="Eth project-inu vendi aanu" list="soProjects">
@@ -3936,7 +4013,7 @@ function vStockOut(){
 }
 async function saveStockOut(btn){if(!auRequireEdit())return;
  if(stockOutError)return msg("Aadyam Supabase SQL Editor-il schema-stock-out.sql run cheyyu, pinne page refresh cheyyu.");
- const itemId=$("soItem").value,it=items.find(x=>x.id===itemId);
+ let itemId=$("soItem").value;let it=stockEntryById(itemId);
  const qty=num($("soQty").value),project=$("soProject").value.trim();
  if(!$("soDate").value)return msg("Date select cheyyu.");
  if(!it)return msg("Item select cheyyu.");
@@ -3945,6 +4022,10 @@ async function saveStockOut(btn){if(!auRequireEdit())return;
  const avail=stockOutAvailable(it);
  if(qty>avail+0.0005)
   return msg("Stock pora: "+it.name+" available "+qtyFmt(avail)+" "+(it.unit||"Nos")+" mathram. Athil kooduthal stock out cheyyan pattilla.");
+ if(it.synthetic){
+  const made=await ensureMasterItem(it.name,it.hsn,itemAvgRate(it),0);
+  if(made){it=made;itemId=made.id}else itemId=null;
+ }
  const payload={date:$("soDate").value,item_id:itemId,item_name:it.name,qty,
   project,notes:$("soNotes").value.trim(),reference:$("soRef").value.trim()};
  btn.disabled=true;btn.textContent="Saving…";
@@ -4318,11 +4399,13 @@ function vInventory(){
  const{y,m}=selYM(),from=monthKeyOf(y,m)+"-01",upto=monthEndStr(y,m);
  const prev=new Date(y,m,0);
  const prevStr=prev.getFullYear()+"-"+String(prev.getMonth()+1).padStart(2,"0")+"-"+String(prev.getDate()).padStart(2,"0");
- const rows=items.map(it=>{
+ const rows=stockEntries().map(it=>{
   const open=itemStock(it,prevStr),pur=purchaseQty(it,from,upto),
+   purVal=purchaseValue(it,from,upto),
    out=stockOutQty(it,from,upto),close=itemStock(it,upto),
    rate=itemAvgRate(it,upto);
-  return{it,open,pur,out,close,rate,val:r2(Math.max(close,0)*rate)}});
+  return{it,open,pur,purVal,out,close,rate,val:r2(Math.max(close,0)*rate)}})
+  .filter(r=>r.open||r.pur||r.out||r.close||num(r.it.opening_stock));
  const totVal=r2(rows.reduce((t,r)=>t+r.val,0));
  const totOpenVal=stockValue(prevStr);
  /* project-wise stock out this month */
@@ -4335,17 +4418,19 @@ function vInventory(){
  const projRows=Object.entries(byProject).sort((a,b)=>b[1].val-a[1].val);
  const inner=`<div class="scroll"><table><thead><tr><th>Item</th><th>Unit</th>
    <th class="right">Opening Qty</th><th class="right">Purchase Qty</th>
+   <th class="right">Purchase Value</th>
    <th class="right">Stock Out Qty</th><th class="right">Closing Qty</th>
    <th class="right">Avg Rate</th><th class="right">Closing Value</th></tr></thead>
   <tbody>${rows.map(r=>`<tr><td><b>${esc(r.it.name)}</b>${r.it.hsn?`<br><span class="muted">HSN ${esc(r.it.hsn)}</span>`:""}</td>
    <td>${esc(r.it.unit||"Nos")}</td>
    <td class="right">${qtyFmt(r.open)}</td><td class="right">${qtyFmt(r.pur)}</td>
+   <td class="right">${money(r.purVal)}</td>
    <td class="right">${qtyFmt(r.out)}</td>
    <td class="right"><b>${qtyFmt(r.close)}</b></td>
    <td class="right">${money(r.rate)}</td>
    <td class="right"><b>${money(r.val)}</b></td></tr>`).join("")
-   ||`<tr><td colspan="8" class="muted center" style="padding:26px">No items yet. Add items in Menu → Masters → Items / Stock, then purchase them to build stock.</td></tr>`}
-  </tbody><tfoot><tr class="tot"><td colspan="7">Total Closing Stock Value — ${monthLabelText()}</td>
+   ||`<tr><td colspan="9" class="muted center" style="padding:26px">No stock yet. Purchase bills (master item select cheythathum free-text aayi type cheythathum) ivide stock aayi kaanum.</td></tr>`}
+  </tbody><tfoot><tr class="tot"><td colspan="8">Total Closing Stock Value — ${monthLabelText()}</td>
    <td class="right">${money(totVal)}</td></tr></tfoot></table></div>
   <p class="words"><span>Opening Stock Value:</span> <b>${money(totOpenVal)}</b> ·
    <span>Closing Stock Value:</span> <b>${money(totVal)}</b></p>
