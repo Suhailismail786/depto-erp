@@ -84,6 +84,9 @@ tr.tot td{border-top:2px solid var(--green);font-weight:800;color:var(--green)}
 .pill{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700}
 .pill.paid{background:#e7f3ea;color:#14532d}.pill.partial{background:#fff4d6;color:var(--amber)}.pill.unpaid{background:#fdecea;color:#8f1616}
 .pill.dr{background:#eef3ec;color:var(--green)}.pill.cr{background:#fdf3e3;color:var(--amber)}
+.progWrap{min-width:130px}.progBar{height:9px;border-radius:99px;background:#e8eee9;overflow:hidden;margin-top:5px}
+.progBar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--green3),#c9a86a)}
+input[type=range]{padding:0;accent-color:var(--green)}
 .emptyState{text-align:center;padding:44px 24px}.emptyTitle{font-size:18px;font-weight:700;color:var(--green);margin-bottom:6px}.emptyState p{margin:0}
 .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
 .toolbar .search{flex:1 1 220px}.toolbar button{flex:0 0 auto}
@@ -770,6 +773,7 @@ let journals=[],journalError="",journalForm=null;
 let stockOuts=[],stockOutError="",editStockOutId="",stockOutProjectFilter="";
 let assets=[],assetError="",editAssetId="",viewAssetId="";
 let projProfitProject="";
+let projects=[],projectError="",editProjectId="",projectForm=null,projectStatusFilter="all";
 let reminderAgeFilter="all";
 let docForm=null;           // quotation / sales order being created/edited/viewed
 let tab="dashboard",shareInfo={title:"DEPTO ERP",body:""};
@@ -781,7 +785,7 @@ const AU_MODULES=[["dashboard","Dashboard"],["sales","Sales"],["quotations","Quo
  ["money","Money (Receipt / Payment / Expense / Journal)"],["assets","Assets"],
  ["staff","Staff"],["reports","Reports"],["masters","Masters"],["settings","Settings"]];
 const AU_TAB_MODULE={dashboard:"dashboard",sales:"sales",newSales:"sales",invoiceView:"sales",
- quotations:"quotations",newQuotation:"quotations",quotationView:"quotations",
+ quotations:"quotations",newQuotation:"quotations",quotationView:"quotations",workProgress:"sales",
  salesOrders:"salesOrders",newSalesOrder:"salesOrders",salesOrderView:"salesOrders",
  purchase:"purchase",newPurchase:"purchase",stockOut:"stockOut",
  receipts:"money",payments:"money",expenses:"money",journals:"money",journalView:"money",
@@ -831,7 +835,7 @@ sb.auth.onAuthStateChange(async(_e,session)=>{user=session?.user||null;
 /* ---------- MENU ---------- */
 const MENU=[
  ["Dashboard",[["dashboard","Dashboard"]]],
- ["Sales",[["sales","Sales Invoices"],["newSales","New Sales Invoice"],["quotations","Quotations"],["newQuotation","New Quotation"],["salesOrders","Sales Orders"],["newSalesOrder","New Sales Order"]]],
+ ["Sales",[["sales","Sales Invoices"],["newSales","New Sales Invoice"],["quotations","Quotations"],["newQuotation","New Quotation"],["salesOrders","Sales Orders"],["newSalesOrder","New Sales Order"],["workProgress","Work Progress"]]],
  ["Purchase",[["purchase","Purchase Bills"],["newPurchase","New Purchase"],["stockOut","Manual Stock Out"]]],
  ["Money",[["receipts","Receipts"],["payments","Payments"],["reminders","Payment Reminders"],["expenses","Expenses"],["journals","Journal Entries"],["cashbook","Cash Book"],["bankbook","Bank Book"]]],
  ["Masters",[["customers","Customers"],["suppliers","Suppliers"],["items","Items / Stock"]]],
@@ -878,7 +882,7 @@ function render(){
  $("monthLabel").textContent="Showing: "+monthLabelText()+($("allMonths").checked&&LIST_TABS.includes(tab)?" · lists show all months":"");
  const V={dashboard:vDashboard,sales:()=>vInvoiceList("sales"),purchase:()=>vInvoiceList("purchase"),
   newSales:vInvoiceForm,newPurchase:vInvoiceForm,invoiceView:vInvoiceView,
-  quotations:()=>vDocList("quotation"),newQuotation:()=>vDocForm("quotation"),quotationView:()=>vDocView("quotation"),
+  workProgress:vWorkProgress,quotations:()=>vDocList("quotation"),newQuotation:()=>vDocForm("quotation"),quotationView:()=>vDocView("quotation"),
   salesOrders:()=>vDocList("order"),newSalesOrder:()=>vDocForm("order"),salesOrderView:()=>vDocView("order"),
   receipts:()=>vVoucherList("receipt"),payments:()=>vVoucherList("payment"),expenses:()=>vVoucherList("expense"),
   journals:vJournals,journalView:vJournalView,reminders:vPaymentReminders,
@@ -1703,6 +1707,14 @@ async function loadAll(){
   if(error)throw error;
   assets=data||[];assetError="";
  }catch(e){assets=[];assetError=e.message||String(e)}
+ /* Work-progress projects load separately: if the table is not created
+    yet, tagged projects still show (derived) and the page shows setup help. */
+ try{
+  const{data,error}=await sb.from("erp_projects").select("*")
+   .order("delivery_date",{ascending:true}).limit(5000);
+  if(error)throw error;
+  projects=data||[];projectError="";
+ }catch(e){projects=[];projectError=e.message||String(e)}
  await stLoadStaffData(false);
  render();
 }
@@ -2069,6 +2081,7 @@ function vDashboard(){
   ${auCan("reports")?(()=>{const top=projectProfitRows(true)[0];
     return top?kpi("Top Project Profit",top.grossProfit,esc(top.project)+" · "+qtyFmt(top.profitPct)+"% · Menu → Reports → Project Profit",top.grossProfit<0?"red":"teal"):""})():""}
   ${auCan("assets")?kpi("Fixed Assets (NBV)",fixedAssetsSummary(todayStr()).nbv,assets.filter(a=>a.status==="Active").length+" active assets · cost − depreciation","blue"):""}
+  ${auCan("sales")?(()=>{const ps=projectDashboardSummary();return countKpi("Active Projects",ps.active,ps.overdue.length+" overdue delivery · "+ps.dueWeek.length+" due this week",ps.overdue.length?"red":"teal")})():""}
   ${auCan("salesOrders")?countKpi("Pending Sales Orders",pendingSO.length,docsError?"Run schema-quotations.sql to enable":"Balance "+money(pendingSOBal)+" · tap Menu → Sales Orders","teal"):""}
   ${auCan("quotations")?countKpi("Quotations",quotations.length,docsError?"Run schema-quotations.sql to enable":openQ.length+" open (Draft/Sent/Accepted)","purple"):""}
   ${auCan("staff")?countKpi("Total Staff",stStaffData.length,stStaffError?"Staff data load aayilla":"Menu → Staff section","teal"):""}
@@ -2078,6 +2091,7 @@ function vDashboard(){
   ${auCan("sales")?`<button onclick="go('newSales')">+ Sales Invoice</button>`:""}
   ${auCan("quotations")?`<button class="alt" onclick="go('newQuotation')">+ Quotation</button>`:""}
   ${auCan("salesOrders")?`<button class="alt" onclick="go('newSalesOrder')">+ Sales Order</button>`:""}
+  ${auCan("sales")?`<button class="alt" onclick="go('workProgress')">Work Progress</button>`:""}
   ${auCan("purchase")?`<button onclick="go('newPurchase')">+ Purchase</button>`:""}
   ${auCan("money")?`<button class="alt" onclick="newVoucher('receipt')">+ Receipt</button>`:""}
   ${auCan("money")?`<button class="alt" onclick="newVoucher('payment')">+ Payment</button>`:""}
@@ -2094,6 +2108,18 @@ function vDashboard(){
   <div class="legend"><span><i style="background:var(--green3)"></i>Sales (ex-GST)</span>
   <span><i style="background:var(--gold)"></i>Net profit</span>
   <span><i style="background:#d9534f"></i>Loss</span></div></div>`:""}
+ ${auCan("sales")?(()=>{const ps=projectDashboardSummary();
+   const alerts=[...ps.overdue.map(r=>({...r,alert:"Overdue delivery",cls:"unpaid"})),
+    ...ps.dueWeek.filter(r=>!ps.overdue.some(o=>o.key===r.key)).map(r=>({...r,alert:"Due this week",cls:"partial"})),
+    ...ps.followUps.filter(r=>!ps.overdue.some(o=>o.key===r.key)&&!ps.dueWeek.some(o=>o.key===r.key))
+      .map(r=>({...r,alert:"Follow-up due",cls:"partial"}))];
+   return `<div class="card"><h3>Project Delivery Alerts</h3>
+   ${alerts.length?`<div class="scroll"><table style="min-width:0"><thead><tr><th>Project</th><th>Customer</th><th>Status</th><th>Progress</th><th>Delivery</th><th></th></tr></thead>
+   <tbody>${alerts.slice(0,8).map(r=>`<tr><td><b>${esc(r.name)}</b><br><span class="pill ${r.cls}">${r.alert}</span></td>
+    <td>${esc(r.customer||"—")}</td><td>${esc(r.status)}</td><td>${qtyFmt(r.progress)}%</td>
+    <td style="white-space:nowrap">${fmtDate(r.delivery_date)}</td>
+    <td><button class="small ghost" onclick="go('workProgress')">Open</button></td></tr>`).join("")}</tbody></table></div>`
+   :`<p class="muted">Overdue / due-this-week projects onnum illa. 👍 Menu → Sales → Work Progress</p>`}</div>`})():""}
  <div class="twoCol">
   <div class="card"><h3>Recent Activity</h3>
    ${recent.length?`<div class="scroll"><table style="min-width:0"><thead><tr><th>Date</th><th>Entry</th><th class="right">Amount</th></tr></thead>
@@ -2303,6 +2329,7 @@ function allProjectNames(){
  stockOuts.forEach(x=>add(x.project));
  quotations.forEach(x=>add(x.project));salesOrders.forEach(x=>add(x.project));
  invoices.forEach(x=>add(x.project));vouchers.forEach(x=>add(x.project));
+ projects.forEach(x=>add(x.name));
  return Object.values(map).sort((a,b)=>a.localeCompare(b));
 }
 function projectDatalistHtml(){
@@ -2365,6 +2392,254 @@ function projectProfitRows(forceAll){
   r.profitPct=r.invoiceExGst?r2(r.grossProfit/r.invoiceExGst*100):0;
   r.customerList=[...r.customers].join(", ");
   return r}).sort((a,b)=>b.grossProfit-a.grossProfit);
+}
+
+/* ---------- WORK PROGRESS / PROJECTS ----------
+   Manual projects (erp_projects) merged with projects derived from
+   project tags on quotations / sales orders / invoices / receipts /
+   expenses / stock outs. Same name (case-insensitive) = same project.
+   Advance received is automatic: invoice paid_amount (direct +
+   allocated receipts, counted once) + project-tagged unallocated
+   receipt advance, via projectProfitRows(true). Balance to receive
+   = Total Value − Advance received. */
+const PROJECT_STATUSES=["Enquiry","Quotation Sent","Advance Received","In Progress",
+ "Installation","Completed","Delivered","On Hold"];
+const PROJECT_DONE=["Completed","Delivered"];
+function projectErrorHtml(){
+ return projectError?`<div class="card" style="border-color:#e5c07b;background:#fffaf0">
+  <h3>⚠ One-time setup needed for Work Progress saving</h3>
+  <p class="muted">Projects table Supabase-il illa, athu kondu manual project save cheyyan pattilla.
+  Quotation / invoice / stock out-il tag cheytha projects thazhe derived aayi kaanum.
+  Open your Supabase project → SQL Editor → paste and run <b>schema-projects.sql</b>
+  (in the app folder / zip), then refresh this page. Everything else keeps working.</p>
+  <p class="muted">Details: ${esc(projectError)}</p></div>`:"";
+}
+function projectWorkRows(){
+ const profit={};
+ projectProfitRows(true).forEach(r=>profit[r.key]=r);
+ const map={};
+ const blank=(name)=>({key:projKey(name),name:String(name||"").trim(),id:"",
+  customer_id:"",customer:"",start_date:"",delivery_date:"",total_value:0,
+  status:"Enquiry",progress:0,stage_notes:"",notes:"",follow_up_date:"",
+  manual:false,advance:0,received:0,balance:0,invoiceTotal:0,quotationValue:0,orderValue:0});
+ /* Derived first, manual record then overrides the tracking fields. */
+ Object.values(profit).forEach(r=>{
+  const row=blank(r.project);
+  row.customer=r.customerList||"";
+  row.quotationValue=r.quotationValue;row.orderValue=r.orderValue;
+  row.invoiceTotal=r.invoiceTotal;row.received=r.received;row.advance=r.received;
+  row.total_value=r.orderValue||r.quotationValue||r.invoiceTotal||0;
+  const dates=[...r.docs.quotations,...r.docs.orders,...r.docs.invoices]
+   .map(d=>d.date).filter(Boolean).sort();
+  row.start_date=dates[0]||"";
+  const deliveries=r.docs.orders.map(o=>o.delivery_date).filter(Boolean).sort();
+  row.delivery_date=deliveries[deliveries.length-1]||"";
+  row.status=r.invoiceCount?"In Progress":r.received>0?"Advance Received"
+   :r.orderCount?"Advance Received":r.quotationCount?"Quotation Sent":"Enquiry";
+  const custDoc=[...r.docs.invoices,...r.docs.orders,...r.docs.quotations]
+   .find(d=>d.party_id);
+  if(custDoc)row.customer_id=custDoc.party_id;
+  map[row.key]=row;
+ });
+ projects.forEach(pr=>{
+  const k=projKey(pr.name);if(!k)return;
+  const row=map[k]||blank(pr.name);
+  row.id=pr.id;row.manual=true;row.name=pr.name;
+  row.customer_id=pr.customer_id||row.customer_id||"";
+  row.customer=(pr.customer_id?partyName(pr.customer_id):"")||pr.customer_name||row.customer||"";
+  if(row.customer==="—")row.customer=pr.customer_name||"";
+  row.start_date=pr.start_date||row.start_date||"";
+  row.delivery_date=pr.delivery_date||row.delivery_date||"";
+  row.total_value=num(pr.total_value)||row.total_value||0;
+  row.status=PROJECT_STATUSES.includes(pr.status)?pr.status:row.status;
+  row.progress=Math.max(0,Math.min(100,num(pr.progress)));
+  row.stage_notes=pr.stage_notes||"";row.notes=pr.notes||"";
+  row.follow_up_date=pr.follow_up_date||"";
+  map[k]=row;
+ });
+ const today=todayStr();
+ const in7=(()=>{const d=new Date(today+"T00:00:00");d.setDate(d.getDate()+7);
+  return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"
+   +String(d.getDate()).padStart(2,"0")})();
+ return Object.values(map).map(r=>{
+  r.balance=r2(r.total_value-r.advance);
+  r.active=!PROJECT_DONE.includes(r.status);
+  r.overdue=!!(r.active&&r.delivery_date&&r.delivery_date<today);
+  r.dueWeek=!!(r.active&&r.delivery_date&&r.delivery_date>=today&&r.delivery_date<=in7);
+  r.followUpDue=!!(r.active&&r.follow_up_date&&r.follow_up_date<=today);
+  return r;
+ }).sort((a,b)=>(b.overdue-a.overdue)
+  ||String(a.delivery_date||"9999").localeCompare(String(b.delivery_date||"9999"))
+  ||a.name.localeCompare(b.name));
+}
+function projectDashboardSummary(){
+ const rows=projectWorkRows();
+ return{rows,active:rows.filter(r=>r.active).length,
+  overdue:rows.filter(r=>r.overdue),dueWeek:rows.filter(r=>r.dueWeek),
+  followUps:rows.filter(r=>r.followUpDue)};
+}
+function startProject(row){
+ projectForm=row?{id:row.id||"",name:row.name||"",customer_id:row.customer_id||"",
+  customer_name:row.customer||"",start_date:row.start_date||"",
+  delivery_date:row.delivery_date||"",total_value:row.total_value||0,
+  status:row.status||"Enquiry",progress:num(row.progress),
+  stage_notes:row.stage_notes||"",notes:row.notes||"",
+  follow_up_date:row.follow_up_date||""}
+ :{id:"",name:"",customer_id:"",customer_name:"",start_date:todayStr(),
+  delivery_date:"",total_value:0,status:"Enquiry",progress:0,
+  stage_notes:"",notes:"",follow_up_date:""};
+ editProjectId=projectForm.id;
+ render();window.scrollTo({top:0,behavior:"smooth"});
+}
+function editWorkProject(key){
+ const row=projectWorkRows().find(r=>r.key===decodeURIComponent(key));
+ if(row)startProject(row);
+}
+function openProjectProfit(name){
+ if(!auCan("reports"))return msg("Project Profit report Reports module-il aanu. Super Admin Reports module ON cheythaal open aavum.");
+ projProfitProject=decodeURIComponent(name);
+ const am=$("allMonths");if(am)am.checked=true;
+ go("projectProfit");
+}
+function projectStatusPill(r){
+ const cls=r.overdue?"unpaid":PROJECT_DONE.includes(r.status)?"paid"
+  :r.status==="On Hold"?"partial":"dr";
+ return `<span class="pill ${cls}">${esc(r.status)}</span>`
+  +(r.overdue?` <span class="pill unpaid">Overdue</span>`:"")
+  +(r.dueWeek?` <span class="pill partial">Due this week</span>`:"");
+}
+function vWorkProgress(){
+ const rowsAll=projectWorkRows();
+ const rows=projectStatusFilter==="all"?rowsAll
+  :projectStatusFilter==="active"?rowsAll.filter(r=>r.active)
+  :projectStatusFilter==="overdue"?rowsAll.filter(r=>r.overdue)
+  :rowsAll.filter(r=>r.status===projectStatusFilter);
+ const f=projectForm;
+ const customers=parties.filter(x=>x.type==="customer");
+ const totValue=rows.reduce((t,r)=>t+r.total_value,0);
+ const totAdvance=rows.reduce((t,r)=>t+r.advance,0);
+ const totBalance=rows.reduce((t,r)=>t+r.balance,0);
+ const formHtml=f?`<div class="card"><h3>${f.id?"Edit":"Create"} Project</h3>
+  <p class="shareNote">Advance received automatic aanu — project tag cheytha invoice paid
+  + receipt advance. Balance to receive = Total Value − Advance received.
+  Quotation / Sales Order / Invoice / Expense / Stock Out-il <b>same project name</b>
+  koduthaal ellaam ee project-ilekku connect aavum.</p>
+  <div class="grid">
+   <div><label>Project Name *</label><input id="wpName" value="${esc(f.name)}" list="projectList"
+     placeholder="e.g. Ravoof Sullia — Home Interior">${projectDatalistHtml()}</div>
+   <div><label>Customer</label><select id="wpCustomer" onchange="wpCustomerChanged(this)">
+     <option value="">— Select customer —</option>
+     ${customers.map(c=>`<option value="${c.id}" ${c.id===f.customer_id?"selected":""}>${esc(c.name)}</option>`).join("")}
+    </select></div>
+   <div><label>Customer Name (list-il illenkil)</label>
+     <input id="wpCustomerName" value="${esc(f.customer_id?"":f.customer_name)}" placeholder="Customer name"></div>
+   <div><label>Start Date</label><input id="wpStart" type="date" value="${esc(f.start_date)}"></div>
+   <div><label>Delivery Date</label><input id="wpDelivery" type="date" value="${esc(f.delivery_date)}"></div>
+   <div><label>Total Value ₹</label><input id="wpTotal" type="number" step="any" min="0" value="${f.total_value||""}"></div>
+   <div><label>Status</label><select id="wpStatus">
+     ${PROJECT_STATUSES.map(st=>`<option ${st===f.status?"selected":""}>${st}</option>`).join("")}</select></div>
+   <div><label>Progress % — <b id="wpProgressLabel">${qtyFmt(f.progress)}%</b></label>
+     <input id="wpProgress" type="range" min="0" max="100" step="1" value="${num(f.progress)}"
+      oninput="$('wpProgressLabel').textContent=this.value+'%';$('wpProgressNum').value=this.value">
+     <input id="wpProgressNum" type="number" min="0" max="100" step="1" value="${num(f.progress)}"
+      oninput="const v=Math.max(0,Math.min(100,num(this.value)));$('wpProgress').value=v;$('wpProgressLabel').textContent=v+'%'"></div>
+   <div><label>Next Follow-up Date</label><input id="wpFollowUp" type="date" value="${esc(f.follow_up_date)}"></div>
+  </div>
+  <label>Stage Notes</label><textarea id="wpStageNotes" rows="2"
+   placeholder="Current stage — e.g. Carcass work kazhinju, shutter fitting pending">${esc(f.stage_notes)}</textarea>
+  <label>Notes</label><textarea id="wpNotes" rows="2" placeholder="Notes">${esc(f.notes)}</textarea>
+  <div class="rowBtns"><button onclick="saveWorkProject(this)">💾 Save Project</button>
+   <button class="ghost" onclick="projectForm=null;editProjectId='';render()">Cancel</button></div>
+ </div>`
+ :`<div class="card"><div class="toolbar"><h3 style="margin:0">Work Progress</h3>
+   <button onclick="startProject(null)">+ New Project</button></div>
+   <p class="muted">Manual projects + quotation / sales order / invoice / stock out-il
+   tag cheytha projects ellaam ivide. Advance-um balance-um automatic.</p></div>`;
+ return projectErrorHtml()+formHtml+`<div class="card">
+  <div class="toolbar">
+   <input class="search" type="search" placeholder="Search project, customer, status…" oninput="filterRows(this)">
+   <select onchange="projectStatusFilter=this.value;render()" style="max-width:220px">
+    <option value="all" ${projectStatusFilter==="all"?"selected":""}>All projects</option>
+    <option value="active" ${projectStatusFilter==="active"?"selected":""}>Active only</option>
+    <option value="overdue" ${projectStatusFilter==="overdue"?"selected":""}>Overdue delivery</option>
+    ${PROJECT_STATUSES.map(st=>`<option ${projectStatusFilter===st?"selected":""}>${st}</option>`).join("")}
+   </select>
+  </div>
+  ${rows.length?`<div class="scroll"><table><thead><tr><th>Project</th><th>Customer</th>
+   <th>Status</th><th>Progress</th><th>Start</th><th>Delivery</th>
+   <th class="right">Total Value</th><th class="right">Advance Received</th>
+   <th class="right">Balance to Receive</th><th>Follow-up</th><th></th></tr></thead>
+  <tbody>${rows.map(r=>`<tr data-search="${esc((r.name+" "+r.customer+" "+r.status+" "+r.stage_notes).toLowerCase())}">
+   <td><b>${esc(r.name)}</b>${r.manual?"":`<br><span class="muted">Auto — tagged entries-il ninnu</span>`}
+    ${r.stage_notes?`<br><span class="muted">${esc(r.stage_notes)}</span>`:""}</td>
+   <td>${esc(r.customer||"—")}</td>
+   <td>${projectStatusPill(r)}</td>
+   <td><div class="progWrap"><b>${qtyFmt(r.progress)}%</b>
+    <div class="progBar"><i style="width:${Math.max(0,Math.min(100,r.progress))}%"></i></div></div></td>
+   <td style="white-space:nowrap">${fmtDate(r.start_date)}</td>
+   <td style="white-space:nowrap">${fmtDate(r.delivery_date)}</td>
+   <td class="right">${money(r.total_value)}</td>
+   <td class="right">${money(r.advance)}</td>
+   <td class="right"><b>${money(r.balance)}</b></td>
+   <td style="white-space:nowrap">${fmtDate(r.follow_up_date)}${r.followUpDue?`<br><span class="pill partial">Due</span>`:""}</td>
+   <td style="white-space:nowrap">
+    <button class="small ghost" onclick="editWorkProject('${encodeURIComponent(r.key)}')">Edit</button>
+    ${auCan("reports")?`<button class="small ghost" onclick="openProjectProfit('${encodeURIComponent(r.name)}')">Project Profit</button>`:""}
+    ${r.manual?`<button class="small danger" onclick="deleteWorkProject('${r.id}')">Delete</button>`:""}
+   </td></tr>`).join("")}</tbody>
+  <tfoot><tr class="tot"><td colspan="6">Total (${rows.length} projects)</td>
+   <td class="right">${money(totValue)}</td><td class="right">${money(totAdvance)}</td>
+   <td class="right">${money(totBalance)}</td><td colspan="2"></td></tr></tfoot></table></div>`
+  :`<div class="emptyState"><div class="emptyTitle">No projects yet</div>
+    <p class="muted">+ New Project click cheythu create cheyyu, allenkil quotation / invoice-il
+    Project name tag cheythaal automatic aayi ivide varum.</p></div>`}
+ </div>`;
+}
+function wpCustomerChanged(sel){
+ const name=sel.value?partyName(sel.value):"";
+ const inp=$("wpCustomerName");if(inp&&name&&name!=="—")inp.value="";
+}
+async function saveWorkProject(btn){
+ if(!auRequireEdit())return;
+ if(projectError)return msg("Aadyam Supabase SQL Editor-il schema-projects.sql run cheyyu, pinne page refresh cheyyu.");
+ const customerId=$("wpCustomer").value||null;
+ const payload={name:$("wpName").value.trim(),
+  customer_id:customerId,
+  customer_name:customerId?partyName(customerId):$("wpCustomerName").value.trim(),
+  start_date:$("wpStart").value||null,
+  delivery_date:$("wpDelivery").value||null,
+  total_value:num($("wpTotal").value),
+  status:$("wpStatus").value,
+  progress:Math.max(0,Math.min(100,num($("wpProgressNum").value))),
+  stage_notes:$("wpStageNotes").value.trim(),
+  notes:$("wpNotes").value.trim(),
+  follow_up_date:$("wpFollowUp").value||null};
+ if(!payload.name)return msg("Project name type cheyyu.");
+ if(payload.total_value<0)return msg("Total value negative aavan pattilla.");
+ if(payload.start_date&&payload.delivery_date&&payload.delivery_date<payload.start_date)
+  return msg("Delivery date start date-inu shesham aavanam.");
+ const dup=projects.find(x=>projKey(x.name)===projKey(payload.name)
+  &&x.id!==(projectForm&&projectForm.id));
+ if(dup)return msg("Ee peru ulla project already und. Athu edit cheyyu.");
+ if(PROJECT_DONE.includes(payload.status)&&payload.progress<100&&payload.status==="Delivered")
+  payload.progress=100;
+ btn.disabled=true;btn.textContent="Saving…";
+ const id=projectForm&&projectForm.id;
+ const res=id?await sb.from("erp_projects").update(payload).eq("id",id)
+             :await sb.from("erp_projects").insert(payload);
+ if(res.error){btn.disabled=false;btn.textContent="💾 Save Project";return msg(res.error.message)}
+ projectForm=null;editProjectId="";
+ msg(payload.name+" saved ✅ — Work Progress-il update aayi.",1);
+ await reload();
+}
+async function deleteWorkProject(id){
+ if(!auRequireEdit())return;
+ const pr=projects.find(x=>x.id===id);
+ if(!confirm("Delete this project tracking record? Tagged quotation / invoice / stock out entries delete aavilla — project derived aayi veendum kaanum."))return;
+ const{error}=await sb.from("erp_projects").delete().eq("id",id);
+ if(error)return msg(error.message);
+ if(editProjectId===id){editProjectId="";projectForm=null}
+ msg("Deleted ✅"+(pr?" — "+pr.name:""),1);await reload();
 }
 
 /* ---------- INVOICES ---------- */
@@ -5153,7 +5428,7 @@ const BK_TABLES=[["Parties","erp_parties"],["Items","erp_items"],
  ["Sales Orders","erp_sales_orders"],["Sales Order Items","erp_sales_order_items"],
  ["Sales Invoices","erp_invoices","sales"],["Purchase Bills","erp_invoices","purchase"],
  ["Invoice Items","erp_invoice_items"],["Vouchers","erp_vouchers"],
- ["Journal","erp_journal_entries"],["Stock Out","erp_stock_out"],["Assets","erp_assets"],
+ ["Journal","erp_journal_entries"],["Stock Out","erp_stock_out"],["Assets","erp_assets"],["Projects","erp_projects"],
  ["Staff","staff"],["Attendance","attendance"],["Overtime","overtime"],
  ["Advances","advances"],["Salary Adjustments","adjustments"],["Payments","payments"],
  ["App Users","erp_app_users"]];
