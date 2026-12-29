@@ -94,6 +94,11 @@ input[type=range]{padding:0;accent-color:var(--green)}
 .monthBar label{margin-top:0;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .monthBar select{min-width:140px;padding:8px 10px}
 .monthBar .checkLine{padding-bottom:8px}
+.rangeBar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:end;padding:12px 16px;margin-bottom:14px}
+.rangeBar label{margin-top:0;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.rangeBar input[type=date]{padding:8px 10px}
+.rangePresets{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:2px}
+.rangePresets button{padding:7px 12px;font-size:12.5px}
 .monthShowing{padding-bottom:9px;font-weight:600;color:var(--green);font-size:14px}
 .checkLine{display:flex;align-items:center;gap:8px;font-size:14px;padding-bottom:12px}
 .checkLine input{width:auto}
@@ -296,7 +301,7 @@ input[readonly]{background:#eef3ec;color:var(--muted);font-weight:700;cursor:not
 }
 @media print{
  body{background:#fff}body *{visibility:hidden}
- header,#drawer,#menuOverlay,.sectionBar,.monthBar,.shareBtns,.shareNote,.noPrint{display:none!important}
+ header,#drawer,#menuOverlay,.sectionBar,.monthBar,.rangeBar,.shareBtns,.shareNote,.noPrint{display:none!important}
  body.printing #printArea,body.printing #printArea *{visibility:visible}
  body.printing.hidePhotos #printArea .docPhotosSection{display:none!important}
  body.printing #printArea .docPhotosSection{height:271mm;max-height:271mm;aspect-ratio:auto;margin:0;border:0;border-radius:0;box-shadow:none;padding:0;overflow:hidden}
@@ -796,6 +801,12 @@ let tab="dashboard",shareInfo={title:"DEPTO ERP",body:""};
 /* Shared Month/Year state — selector is rendered inside each section
    (standard type), changing it anywhere reflects everywhere. */
 let curMonth=new Date().getMonth(),curYear=new Date().getFullYear(),curAllMonths=false;
+/* Report From-To date range (shared across report sections).
+   Default: current month 1st to month end; P&L / Balance Sheet default
+   to FY 1-Apr to month end until the user picks a range/preset. */
+let repFrom="",repTo="",repRangeTouched=false;
+(function(){const d=new Date();repFrom=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-01";
+ repTo=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(new Date(d.getFullYear(),d.getMonth()+1,0).getDate()).padStart(2,"0")})();
 let invForm=null;           // invoice being created/edited
 let editPartyId="",editItemId="",editVoucherId="",voucherType="receipt",stmtPartyId="";
 let auUsers=[],auCurrent=null,auError="",auEditId="",auBypass=false,auEditUnlocked=false;
@@ -829,6 +840,14 @@ function monthKeyOf(y,m){return y+"-"+String(m+1).padStart(2,"0")}
 function inSelMonth(dateStr){const{y,m}=selYM();return (dateStr||"").startsWith(monthKeyOf(y,m))}
 function monthEndStr(y,m){return monthKeyOf(y,m)+"-"+String(new Date(y,m+1,0).getDate()).padStart(2,"0")}
 function monthLabelText(){const{y,m}=selYM();return MONTHS[m]+" "+y}
+function dateStrOf(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
+function addDaysStr(s,n){const d=new Date(s+"T00:00:00");d.setDate(d.getDate()+n);return dateStrOf(d)}
+function repRange(){
+ if(!repRangeTouched&&(tab==="pl"||tab==="bs")){const{y,m}=selYM();
+  return{from:(m>=3?y:y-1)+"-04-01",to:monthEndStr(y,m)}}
+ return{from:repFrom,to:repTo}}
+function repLabel(){const r=repRange();return fmtDate(r.from)+" to "+fmtDate(r.to)}
+function inRepRange(d){const r=repRange();return !!d&&d>=r.from&&d<=r.to}
 function partyName(id){const p=parties.find(x=>x.id===id);return p?p.name:"—"}
 function emptyState(title,text,btn){return `<div class="card emptyState"><div class="emptyTitle">${esc(title)}</div><p class="muted">${esc(text)}</p>${btn?`<div class="rowBtns" style="justify-content:center">${btn}</div>`:""}</div>`}
 function searchBox(ph){return `<div class="toolbar"><input class="search" type="search" placeholder="${esc(ph||"Search…")}" oninput="filterRows(this)"></div>`}
@@ -892,7 +911,7 @@ function go(t){
    the current view (tab + month/year + filters + scroll) on navStack.
    The detail screen shows "← Back to <report>" and returns exactly.
    Module permissions are respected: no permission = message, no break. */
-function navSnapshot(){return{tab,month:curMonth,year:curYear,
+function navSnapshot(){return{tab,month:curMonth,year:curYear,repFrom,repTo,repRangeTouched,
  allMonths:curAllMonths,voucherType,recPayFilter,expenseCatFilter,
  listPeriod:listPeriod?{...listPeriod}:null,assetCatFilter,ledgerDetailKind,
  stmtPartyId,scrollY:window.scrollY||0}}
@@ -907,9 +926,9 @@ function drillTo(target,opts){
  recPayFilter=opts.filter||"";
  expenseCatFilter=opts.cat||"";
  assetCatFilter=opts.assetCat||"";
- if(opts.period==="fy"){const{y,m}=selYM(),per=fyPeriod(y,m);
+ if(opts.period==="fy"||opts.period==="range"){const per=repRange();
   listPeriod={from:per.from,to:per.to,
-   label:tallyDate(per.from)+" to "+tallyDate(per.to)}}
+   label:fmtDate(per.from)+" to "+fmtDate(per.to)}}
  else listPeriod=null;
  if(target==="receipts")voucherType="receipt";
  else if(target==="payments")voucherType="payment";
@@ -923,6 +942,7 @@ async function navBack(){
  const e=navStack.pop();if(!e)return;
  const monthChanged=curMonth!==+e.month||curYear!==+e.year;
  tab=e.tab;curMonth=+e.month;curYear=+e.year;
+ if(e.repFrom){repFrom=e.repFrom;repTo=e.repTo;repRangeTouched=!!e.repRangeTouched}
  curAllMonths=!!e.allMonths;voucherType=e.voucherType||voucherType;
  recPayFilter=e.recPayFilter||"";expenseCatFilter=e.expenseCatFilter||"";
  listPeriod=e.listPeriod||null;assetCatFilter=e.assetCatFilter||"";
@@ -936,13 +956,14 @@ function backBarHtml(){
  const label=prev.tab==="bs"?"Balance Sheet":prev.tab==="pl"?"Profit & Loss A/c"
   :(TITLES[prev.tab]||"previous report");
  return `<div class="backBar noPrint"><button class="ghost" onclick="navBack()">← Back to ${esc(label)}</button>
-  <span class="backHint">${esc(monthLabelText())} · detail report-il ninnu thirichu ${esc(label)}-ilekku pokam</span></div>`}
+  <span class="backHint">${esc(REPORT_TABS.includes(tab)?repLabel():monthLabelText())} · detail report-il ninnu thirichu ${esc(label)}-ilekku pokam</span></div>`}
 function clearDrillFilters(){recPayFilter="";expenseCatFilter="";listPeriod=null;assetCatFilter="";render()}
 function filterChipHtml(label){
  return `<div class="filterChip noPrint"><span>${esc(label)}</span>
   <button class="ghost" onclick="clearDrillFilters()">✕ Clear filter</button></div>`}
-const MONTH_TABS=["stStaff","stAttendance","stOvertime","stAdvances","stSalary","stTotalPayable","stPayslip","stMonthlyReport","stAttendanceReport","stStaffList","stImport","stSettings","dashboard","sales","purchase","stockOut","quotations","salesOrders","receipts","payments","expenses","journals","cashbook","bankbook","pl","bs","projectProfit","inventory","depreciation","statement","recpay","gst","daybook","ledgerDetail","assets","workProgress"];
-const LIST_TABS=["sales","purchase","stockOut","quotations","salesOrders","receipts","payments","expenses","journals","projectProfit"];
+const MONTH_TABS=["stStaff","stAttendance","stOvertime","stAdvances","stSalary","stTotalPayable","stPayslip","stMonthlyReport","stAttendanceReport","stStaffList","stImport","stSettings","dashboard","sales","purchase","stockOut","quotations","salesOrders","receipts","payments","expenses","journals","assets","workProgress"];
+const REPORT_TABS=["pl","bs","projectProfit","inventory","depreciation","statement","recpay","gst","daybook","ledgerDetail","cashbook","bankbook"];
+const LIST_TABS=["sales","purchase","stockOut","quotations","salesOrders","receipts","payments","expenses","journals"];
 /* Standard Month/Year selector shown at the top of each section that
    uses month/year (not a global bar, not on forms/view/print pages). */
 function monthBarHtml(){
@@ -954,8 +975,38 @@ function monthBarHtml(){
  <div><label for="selYear">Year</label><select id="selYear" onchange="setSelYear(this.value)">${ys}</select></div>
  ${LIST_TABS.includes(tab)?`<label class="checkLine"><input type="checkbox" id="allMonths" ${curAllMonths?"checked":""} onchange="setAllMonths(this.checked)"> All months (lists)</label>`:""}
  <div class="monthShowing">Showing: ${esc(monthLabelText())}${curAllMonths&&LIST_TABS.includes(tab)?" · lists show all months":""}</div></div>`}
-async function setSelMonth(v){curMonth=+v;await stLoadMonth(false);render()}
-async function setSelYear(v){curYear=+v;await stLoadMonth(false);render()}
+function syncRepRangeToMonth(){if(repRangeTouched)return;
+ repFrom=monthKeyOf(curYear,curMonth)+"-01";repTo=monthEndStr(curYear,curMonth)}
+async function setSelMonth(v){curMonth=+v;syncRepRangeToMonth();await stLoadMonth(false);render()}
+async function setSelYear(v){curYear=+v;syncRepRangeToMonth();await stLoadMonth(false);render()}
+function rangeBarHtml(){const r=repRange();
+ return `<div class="card rangeBar noPrint">
+ <div><label for="repFrom">From Date</label><input type="date" id="repFrom" value="${r.from}" onchange="setRepDate('from',this.value)"></div>
+ <div><label for="repTo">To Date</label><input type="date" id="repTo" value="${r.to}" onchange="setRepDate('to',this.value)"></div>
+ <div class="rangePresets">
+  <button class="ghost" onclick="repPreset('month')">This Month</button>
+  <button class="ghost" onclick="repPreset('lastMonth')">Last Month</button>
+  <button class="ghost" onclick="repPreset('fy')">This FY</button>
+  <button class="ghost" onclick="repPreset('lastFy')">Last FY</button>
+  <button class="ghost" onclick="repPreset('today')">Today</button>
+ </div>
+ <div class="monthShowing">Showing: ${esc(repLabel())}</div></div>`}
+function setRepDate(which,v){if(!v)return;const r=repRange();
+ repFrom=which==="from"?v:r.from;repTo=which==="to"?v:r.to;
+ if(repFrom>repTo){const t=repFrom;repFrom=repTo;repTo=t;
+  msg("From date To date-inu shesham aayirunnu — dates swap cheythu: "+fmtDate(repFrom)+" to "+fmtDate(repTo),1)}
+ repRangeTouched=true;render()}
+function repPresetSilentFY(){const now=new Date(),y=now.getFullYear(),m=now.getMonth();
+ repFrom=(m>=3?y:y-1)+"-04-01";repTo=todayStr();repRangeTouched=true}
+function repPreset(name){const now=new Date(),y=now.getFullYear(),m=now.getMonth();
+ if(name==="today"){repFrom=repTo=todayStr()}
+ else if(name==="month"){repFrom=monthKeyOf(y,m)+"-01";repTo=monthEndStr(y,m)}
+ else if(name==="lastMonth"){const d=new Date(y,m-1,1);
+  repFrom=monthKeyOf(d.getFullYear(),d.getMonth())+"-01";
+  repTo=monthEndStr(d.getFullYear(),d.getMonth())}
+ else if(name==="fy"||name==="lastFy"){const fy=(m>=3?y:y-1)-(name==="lastFy"?1:0);
+  repFrom=fy+"-04-01";repTo=(fy+1)+"-03-31"}
+ repRangeTouched=true;render()}
 function setAllMonths(v){curAllMonths=!!v;render()}
 function render(){
  buildMenu();
@@ -979,7 +1030,7 @@ function render(){
  const _sx=window.scrollX,_sy=window.scrollY,_ae=document.activeElement,_fid=_ae&&_ae.id?_ae.id:null;
  $("tabContent").innerHTML=!auCanTab(tab)
   ?emptyState("Module locked","Ee module ningalkku open cheyyan permission illa. Super Admin User Management-il ee module ON cheythaal mathram open aavum.")
-  :backBarHtml()+(MONTH_TABS.includes(tab)?monthBarHtml():"")+(V[tab]||vDashboard)();
+  :backBarHtml()+(REPORT_TABS.includes(tab)?rangeBarHtml():MONTH_TABS.includes(tab)?monthBarHtml():"")+(V[tab]||vDashboard)();
  stInitGridScrolls();auApplyRestrictions();
  if(_sx||_sy)window.scrollTo(_sx,_sy);
  if(_fid){const el=$(_fid);if(el&&el!==document.body){try{el.focus({preventScroll:true})}catch(e){}}}
@@ -2459,7 +2510,7 @@ function projectFieldHtml(id,value){
 }
 function projectProfitRows(forceAll){
  const all=forceAll||curAllMonths;
- const inPeriod=d=>all||inSelMonth(d);
+ const inPeriod=d=>all||inRepRange(d);
  const map={};
  const rowFor=name=>{
   const k=projKey(name);if(!k)return null;
@@ -2616,7 +2667,7 @@ function editWorkProject(key){
 function openProjectProfit(name){
  if(!auCan("reports"))return msg("Project Profit report Reports module-il aanu. Super Admin Reports module ON cheythaal open aavum.");
  projProfitProject=decodeURIComponent(name);
- curAllMonths=true;
+ repPresetSilentFY();
  go("projectProfit");
 }
 function projectStatusPill(r){
@@ -4192,12 +4243,12 @@ function bookEntries(acct){
    String(a.created||"").localeCompare(String(b.created||"")));
 }
 function vBook(acct){
- const{y,m}=selYM(),k=monthKeyOf(y,m);
+ const{from,to}=repRange();
  const all=bookEntries(acct);
  const opening=num(acct==="cash"?settings.opening_cash:settings.opening_bank);
- let bf=opening;all.forEach(r=>{if(r.date<k+"-01")bf+=r.inAmt-r.outAmt});
+ let bf=opening;all.forEach(r=>{if(r.date<from)bf+=r.inAmt-r.outAmt});
  let run=r2(bf),totIn=0,totOut=0;
- const rows=all.filter(r=>(r.date||"").startsWith(k)).map(r=>{
+ const rows=all.filter(r=>r.date>=from&&r.date<=to).map(r=>{
   run=r2(run+r.inAmt-r.outAmt);totIn+=r.inAmt;totOut+=r.outAmt;
   return`<tr data-search="${esc((r.desc+" "+r.date).toLowerCase())}">
    <td style="white-space:nowrap">${fmtDate(r.date)}</td><td>${esc(r.desc)}</td>
@@ -4207,19 +4258,19 @@ function vBook(acct){
  const title=(acct==="cash"?"Cash Book":"Bank Book");
  const inner=`<div class="scroll"><table><thead><tr><th>Date</th><th>Particulars</th>
    <th class="right">In</th><th class="right">Out</th><th class="right">Balance</th></tr></thead>
-  <tbody><tr><td style="white-space:nowrap">${fmtDate(k+"-01")}</td>
+  <tbody><tr><td style="white-space:nowrap">${fmtDate(from)}</td>
    <td><b>Opening balance brought forward</b> <span class="muted">(incl. opening ${money(opening)} + earlier entries)</span></td>
    <td class="right">—</td><td class="right">—</td><td class="right"><b>${money(bf)}</b></td></tr>
-  ${rows||`<tr><td colspan="5" class="muted center" style="padding:26px">No ${acct} entries in ${monthLabelText()}.</td></tr>`}
-  </tbody><tfoot><tr class="tot"><td colspan="2">Closing balance — ${monthLabelText()}</td>
+  ${rows||`<tr><td colspan="5" class="muted center" style="padding:26px">No ${acct} entries in ${repLabel()}.</td></tr>`}
+  </tbody><tfoot><tr class="tot"><td colspan="2">Closing balance — ${repLabel()}</td>
    <td class="right">${money(totIn)}</td><td class="right">${money(totOut)}</td>
    <td class="right">${money(run)}</td></tr></tfoot></table></div>
   <p class="words"><span>Current ${acct} balance (all entries):</span> <b>${money(accountBalance(acct))}</b></p>`;
  return `<div class="card noPrint"><div class="rowBtns" style="margin:0">
    <button class="ghost" onclick="newVoucher('income')">+ Income</button>
    <button class="ghost" onclick="newVoucher('transfer')">+ Transfer Cash ⇄ Bank</button></div></div>`
-  +reportShell(title,monthLabelText(),inner,
-   title+" — "+monthLabelText()+"\nClosing: "+money(run)+"\nCurrent balance: "+money(accountBalance(acct)));
+  +reportShell(title,repLabel(),inner,
+   title+" — "+repLabel()+"\nClosing: "+money(run)+"\nCurrent balance: "+money(accountBalance(acct)));
 }
 
 /* ---------- PARTIES ---------- */
@@ -4652,9 +4703,8 @@ function vAssetView(){
 
 /* ---------- DEPRECIATION REPORT ---------- */
 function vDepreciation(){
- const{y,m}=selYM(),from=monthKeyOf(y,m)+"-01",upto=monthEndStr(y,m);
- const prev=new Date(y,m,0);
- const prevStr=prev.getFullYear()+"-"+String(prev.getMonth()+1).padStart(2,"0")+"-"+String(prev.getDate()).padStart(2,"0");
+ const{from,to:upto}=repRange();
+ const prevStr=addDaysStr(from,-1);
  const rows=assets.filter(a=>!a.purchase_date||a.purchase_date<=upto).map(a=>{
   const opening=assetNBV(a,prevStr);
   const additions=(a.purchase_date&&a.purchase_date>=from&&a.purchase_date<=upto)?assetCost(a):0;
@@ -4665,7 +4715,7 @@ function vDepreciation(){
  const fa=fixedAssetsSummary(upto);
  const inner=`<div class="scroll"><table><thead><tr><th>Asset</th><th>Category / Method</th>
    <th class="right">Cost</th><th class="right">Opening NBV</th><th class="right">Additions</th>
-   <th class="right">Depreciation (${monthLabelText()})</th>
+   <th class="right">Depreciation (${repLabel()})</th>
    <th class="right">Accumulated Depreciation</th><th class="right">Closing NBV</th><th>Status</th></tr></thead>
   <tbody>${rows.map(r=>`<tr><td><b>${esc(r.a.name||"—")}</b><br><span class="muted">Put to use ${fmtDate(assetPutUse(r.a))}</span></td>
    <td>${esc(r.a.category||"—")}<br><span class="muted">${esc(r.a.depreciation_method||"SLM")} · ${num(r.a.useful_life_years)} yrs · ${num(r.a.depreciation_rate)}%</span></td>
@@ -4684,15 +4734,15 @@ function vDepreciation(){
    <td class="right">${money(totDep)}</td>
    <td class="right">${money(fa.accum)}</td>
    <td class="right">${money(fa.nbv)}</td><td></td></tr></tfoot></table></div>
-  <p class="words"><span>Depreciation for ${monthLabelText()}:</span> <b>${money(totDep)}</b>
+  <p class="words"><span>Depreciation for ${repLabel()}:</span> <b>${money(totDep)}</b>
    — ee amount P&amp;L-il expense aayi varum. Closing NBV <b>${money(fa.nbv)}</b> Balance Sheet Assets side-il varum.</p>
   <p class="words"><span>Note:</span> SLM = (Cost − Salvage) ÷ Useful Life per year; WDV = Rate % on opening written-down value.
   Randum put-to-use date muthal days pro-rata; NBV salvage-inu thaazhe povilla.
   Presets: Companies Act Schedule II useful lives + Income Tax WDV rates (editable per asset).
   Asset purchase Cash/Bank automatic kurakkilla — payment separate record cheyyu.</p>`;
- return assetErrorHtml()+reportShell("Depreciation Report",monthLabelText()+" · as on "+fmtDate(upto),inner,
-  "Depreciation Report — "+monthLabelText()
-  +"\nDepreciation for month: "+money(totDep)
+ return assetErrorHtml()+reportShell("Depreciation Report",repLabel()+" · as on "+fmtDate(upto),inner,
+  "Depreciation Report — "+repLabel()
+  +"\nDepreciation for period: "+money(totDep)
   +"\nFixed Assets NBV: "+money(fa.nbv)
   +" (Cost "+money(fa.gross)+" − Accumulated "+money(fa.accum)+")");
 }
@@ -4704,8 +4754,7 @@ function vDepreciation(){
    Received = invoice paid_amount (direct + allocated receipts, once)
    + unallocated receipt advance tagged to the project. */
 function vProjectProfit(){
- const all=curAllMonths;
- const period=all?"All months":monthLabelText();
+ const period=repLabel();
  const rows=projectProfitRows(false);
  const names=allProjectNames();
  if(projProfitProject&&!rows.some(r=>r.key===projKey(projProfitProject)))
@@ -4716,8 +4765,8 @@ function vProjectProfit(){
   .forEach(k=>t[k]=r2((t[k]||0)+r[k]));return t},{});
  const totPct=tot.invoiceExGst?r2(tot.grossProfit/tot.invoiceExGst*100):0;
  const controls=`<div class="card noPrint"><h3>Project Profit</h3>
-  <p class="muted">Project select cheythaal detail kaanam. Period: ee section-ile Month/Year,
-  allenkil <b>All months</b> tick cheyyu (ippol: <b>${esc(period)}</b>).
+  <p class="muted">Project select cheythaal detail kaanam. Period: mukalile <b>From Date – To Date</b>
+  (ippol: <b>${esc(period)}</b>).
   Project name quotation / sales order / invoice / expense / stock out-il same aayi kodukku.</p>
   <div class="grid"><div><label>Project</label>
    <select onchange="projProfitProject=this.value;render()">
@@ -4806,9 +4855,8 @@ function vProjectProfit(){
 
 /* ---------- INVENTORY REPORT ---------- */
 function vInventory(){
- const{y,m}=selYM(),from=monthKeyOf(y,m)+"-01",upto=monthEndStr(y,m);
- const prev=new Date(y,m,0);
- const prevStr=prev.getFullYear()+"-"+String(prev.getMonth()+1).padStart(2,"0")+"-"+String(prev.getDate()).padStart(2,"0");
+ const{from,to:upto}=repRange();
+ const prevStr=addDaysStr(from,-1);
  const rows=stockEntries().map(it=>{
   const open=itemStock(it,prevStr),pur=purchaseQty(it,from,upto),
    purVal=purchaseValue(it,from,upto),
@@ -4820,7 +4868,7 @@ function vInventory(){
  const totOpenVal=stockValue(prevStr);
  /* project-wise stock out this month */
  const byProject={};
- stockOuts.filter(so=>inSelMonth(so.date)).forEach(so=>{
+ stockOuts.filter(so=>inRepRange(so.date)).forEach(so=>{
   const k=String(so.project||"").trim()||"— No project —";
   byProject[k]=byProject[k]||{qty:0,val:0,count:0};
   byProject[k].qty=r2(byProject[k].qty+num(so.qty));
@@ -4840,11 +4888,11 @@ function vInventory(){
    <td class="right">${money(r.rate)}</td>
    <td class="right"><b>${money(r.val)}</b></td></tr>`).join("")
    ||`<tr><td colspan="9" class="muted center" style="padding:26px">No stock yet. Purchase bills (master item select cheythathum free-text aayi type cheythathum) ivide stock aayi kaanum.</td></tr>`}
-  </tbody><tfoot><tr class="tot"><td colspan="8">Total Closing Stock Value — ${monthLabelText()}</td>
+  </tbody><tfoot><tr class="tot"><td colspan="8">Total Closing Stock Value — ${repLabel()}</td>
    <td class="right">${money(totVal)}</td></tr></tfoot></table></div>
   <p class="words"><span>Opening Stock Value:</span> <b>${money(totOpenVal)}</b> ·
    <span>Closing Stock Value:</span> <b>${money(totVal)}</b></p>
-  ${projRows.length?`<h4 style="color:var(--green);letter-spacing:.06em;text-transform:uppercase;font-size:12px">Project-wise Stock Out — ${monthLabelText()}</h4>
+  ${projRows.length?`<h4 style="color:var(--green);letter-spacing:.06em;text-transform:uppercase;font-size:12px">Project-wise Stock Out — ${repLabel()}</h4>
   <div class="scroll"><table><thead><tr><th>Project</th><th class="right">Entries</th>
    <th class="right">Total Qty</th><th class="right">Total Value</th></tr></thead>
   <tbody>${projRows.map(([pr,v])=>`<tr><td><b>${esc(pr)}</b></td>
@@ -4855,8 +4903,8 @@ function vInventory(){
   Rate = weighted-average purchase rate (discounted), or item rate if never purchased.
   Closing Stock Value is the same figure shown as Closing Stock in the Balance Sheet, and P&amp;L material cost = Opening Stock + Purchases − Closing Stock.
   Purchase line-il qty 0/blank aayalum amount undenkil qty 1 aayi eduthu stock value kaanikkum; item lines illatha purchase bill-inte taxable amount-um stock aavum — manual stock out cheyyunna vare Balance Sheet-il nilkkum.</p>`;
- return reportShell("Inventory Report",monthLabelText()+" · as on "+fmtDate(upto),inner,
-  "Inventory Report — "+monthLabelText()+
+ return reportShell("Inventory Report",repLabel()+" · as on "+fmtDate(upto),inner,
+  "Inventory Report — "+repLabel()+
   "\nOpening Stock Value: "+money(totOpenVal)+
   "\nClosing Stock Value: "+money(totVal)+
   rows.filter(r=>r.close!==0).map(r=>"\n"+r.it.name+": "+qtyFmt(r.close)+" "+(r.it.unit||"Nos")+" = "+money(r.val)).join(""));
@@ -4992,15 +5040,15 @@ function tallyTable(leftHead,leftPer,leftRows,rightHead,rightPer,rightRows){
   <tbody>${body}</tbody></table></div>`;
 }
 function vPL(){
- const{y,m}=selYM(),per=fyPeriod(y,m),st=periodStats(per.from,per.to);
+ const per=repRange(),st=periodStats(per.from,per.to);
  const perText=tallyDate(per.from)+" to "+tallyDate(per.to);
  const tradingTotal=r2(Math.max(
   st.openingStockValue+st.purchTaxable+st.directExp+(st.gross>0?st.gross:0),
   st.salesTaxable+st.closingStockValue+(st.gross<0?-st.gross:0)));
  const left=[{l:"Opening Stock",o:st.openingStockValue,drill:{tab:"inventory"}},
-  {l:"Purchase Accounts",o:st.purchTaxable,b:1,drill:{tab:"purchase",period:"fy"}},
-  {l:"Direct Expenses",o:st.directExp,b:1,drill:{tab:"expenses",cat:"__direct",period:"fy"}}];
- const right=[{l:"Sales Accounts",o:st.salesTaxable,b:1,drill:{tab:"sales",period:"fy"}},
+  {l:"Purchase Accounts",o:st.purchTaxable,b:1,drill:{tab:"purchase",period:"range"}},
+  {l:"Direct Expenses",o:st.directExp,b:1,drill:{tab:"expenses",cat:"__direct",period:"range"}}];
+ const right=[{l:"Sales Accounts",o:st.salesTaxable,b:1,drill:{tab:"sales",period:"range"}},
   {l:"Closing Stock",o:st.closingStockValue,it:1,drill:{tab:"inventory"}}];
  if(st.gross>=0)left.push({l:"Gross Profit c/o",o:st.gross,drill:{tab:"bs"}});
  else right.push({l:"Gross Loss c/o",o:-st.gross,drill:{tab:"bs"}});
@@ -5011,18 +5059,18 @@ function vPL(){
  left.push({l:"",cls:"gap"});right.push({l:"",cls:"gap"});
  /* Indirect section */
  const indRows=Object.entries(st.indirectExpByCat).sort((a,b)=>b[1]-a[1])
-  .map(([c,a])=>({l:c,i:a,it:1,ind:1,drill:{tab:"expenses",cat:c,period:"fy"}}));
+  .map(([c,a])=>({l:c,i:a,it:1,ind:1,drill:{tab:"expenses",cat:c,period:"range"}}));
  if(st.depreciation)indRows.push({l:"Depreciation",i:st.depreciation,it:1,ind:1,drill:{tab:"depreciation"}});
  if(st.assetLoss)indRows.push({l:"Loss on Sale / Scrap of Asset",i:st.assetLoss,it:1,ind:1,drill:{tab:"assets"}});
  const indirectTotal=r2(st.indirectExpenses+st.depreciation+st.assetLoss);
- const left2=[{l:"Indirect Expenses",o:indirectTotal,b:1,drill:{tab:"expenses",period:"fy"}},...indRows];
+ const left2=[{l:"Indirect Expenses",o:indirectTotal,b:1,drill:{tab:"expenses",period:"range"}},...indRows];
  const right2=[];
  if(st.gross>=0)right2.push({l:"Gross Profit b/f",o:st.gross,drill:{tab:"bs"}});
  else left2.splice(1,0,{l:"Gross Loss b/f",i:-st.gross,it:1,ind:1,drill:{tab:"bs"}});
  const incRows=[];
- if(st.income)incRows.push({l:"Other Income",i:st.income,it:1,ind:1,drill:{tab:"expenses",cat:"__income",period:"fy"}});
+ if(st.income)incRows.push({l:"Other Income",i:st.income,it:1,ind:1,drill:{tab:"expenses",cat:"__income",period:"range"}});
  if(st.assetGain)incRows.push({l:"Profit on Sale of Asset",i:st.assetGain,it:1,ind:1,drill:{tab:"assets"}});
- right2.push({l:"Indirect Incomes",o:r2(st.income+st.assetGain),b:1,drill:{tab:"expenses",cat:"__income",period:"fy"}},...incRows);
+ right2.push({l:"Indirect Incomes",o:r2(st.income+st.assetGain),b:1,drill:{tab:"expenses",cat:"__income",period:"range"}},...incRows);
  const plTotal=r2(indirectTotal+(st.gross<0?-st.gross:0)+(st.netProfit>0?st.netProfit:0));
  while(left2.length<right2.length)left2.push({l:""});
  while(right2.length<left2.length)right2.push({l:""});
@@ -5045,7 +5093,7 @@ function vPL(){
   "\nNett Profit: "+money(st.netProfit));
 }
 function vBS(){
- const{y,m}=selYM(),per=fyPeriod(y,m),upto=per.to,rp=receivablePayable(upto);
+ const per=repRange(),upto=per.to,rp=receivablePayable(upto);
  const perText=tallyDate(per.from)+" to "+tallyDate(per.to);
  const asAt="as at "+tallyDate(upto);
  const cash=accountBalance("cash",upto),bank=accountBalance("bank",upto),stock=stockValue(upto);
@@ -5124,7 +5172,7 @@ function vBS(){
    type Capital / Other with matching account name) and vouchers whose
    category matches. Difference / Current Assets / Current Liabilities
    show their components, each row drilling further. */
-function ledgerEntries(kind,upto){
+function ledgerEntries(kind,upto,from){
  const matchName=n=>{
   n=String(n||"").toLowerCase();
   if(kind==="capital")return /capital|owner/.test(n);
@@ -5132,7 +5180,7 @@ function ledgerEntries(kind,upto){
   if(kind==="suspense")return /suspense/.test(n);
   return false};
  const rows=[];
- journals.forEach(j=>{if(upto&&j.date>upto)return;
+ journals.forEach(j=>{if(upto&&j.date>upto)return;if(from&&j.date<from)return;
   journalLines(j).forEach(l=>{
    const hit=kind==="capital"
     ?(l.account_type==="capital"||matchName(l.account_name))
@@ -5142,7 +5190,7 @@ function ledgerEntries(kind,upto){
     desc:"Journal — "+(j.narration||l.account_name||"Entry")
      +(l.account_name?" · "+l.account_name:""),
     debit:l.debit,credit:l.credit})})});
- vouchers.forEach(v=>{if(upto&&v.date>upto)return;
+ vouchers.forEach(v=>{if(upto&&v.date>upto)return;if(from&&v.date<from)return;
   if(!matchName(v.category))return;
   const isIn=v.type==="income"||v.type==="receipt";
   rows.push({date:v.date,created:v.created_at,
@@ -5152,7 +5200,7 @@ function ledgerEntries(kind,upto){
  return rows.sort((a,b)=>(a.date||"").localeCompare(b.date||"")
   ||String(a.created||"").localeCompare(String(b.created||"")))}
 function bsComponents(){
- const{y,m}=selYM(),per=fyPeriod(y,m),upto=per.to,rp=receivablePayable(upto);
+ const per=repRange(),upto=per.to,rp=receivablePayable(upto);
  const cash=accountBalance("cash",upto),bank=accountBalance("bank",upto),
   stock=stockValue(upto),fa=fixedAssetsSummary(upto).nbv;
  let gstOut=0,gstIn=0;
@@ -5179,7 +5227,7 @@ function vLedgerDetail(){
   currentAssets:"Current Assets — Detail",
   currentLiab:"Current Liabilities — Detail"};
  const title=titles[kind]||"Account Detail";
- const{y,m}=selYM(),upto=monthEndStr(y,m);
+ const{from:repFromD,to:upto}=repRange();
  const drillTr=(label,amt,call,note)=>`<tr class="drillTr" onclick="${call}" title="Click: detail report open cheyyu">
    <td><span class="drillLbl" style="text-decoration:underline dotted #7aa17e;text-underline-offset:3px">${esc(label)}</span><span class="drillChev noPrint">›</span>${note?`<br><span class="muted">${esc(note)}</span>`:""}</td>
    <td class="right"><b>${money(amt)}</b></td></tr>`;
@@ -5219,8 +5267,10 @@ function vLedgerDetail(){
     </tbody><tfoot><tr class="tot"><td>Difference in opening balances</td>
     <td class="right">${money(c.difference)}</td></tr></tfoot></table></div>`}
  }else{
-  const rows=ledgerEntries(kind,upto);
-  let run=0;
+  const rows=ledgerEntries(kind,upto,repFromD);
+  let run=ledgerEntries(kind,addDaysStr(repFromD,-1))
+   .reduce((t,r)=>r2(t+r.credit-r.debit),0);
+  const openingRun=run;
   const body=rows.map(r=>{run=r2(run+r.credit-r.debit);
    return`<tr><td style="white-space:nowrap">${fmtDate(r.date)}</td>
     <td>${esc(r.desc)}</td>
@@ -5237,21 +5287,24 @@ function vLedgerDetail(){
    <div class="scroll"><table><thead><tr><th>Date</th><th>Particulars</th>
     <th class="right">Debit</th><th class="right">Credit</th>
     <th class="right">Balance (Cr − Dr)</th></tr></thead>
-   <tbody>${body||`<tr><td colspan="5" class="muted center" style="padding:26px">No entries yet as on ${fmtDate(upto)}.</td></tr>`}</tbody>
+   <tbody><tr><td style="white-space:nowrap">${fmtDate(repFromD)}</td>
+    <td><b>Opening balance brought forward</b></td><td class="right">—</td><td class="right">—</td>
+    <td class="right"><b>${money(openingRun)}</b></td></tr>
+   ${body||`<tr><td colspan="5" class="muted center" style="padding:26px">No entries in ${repLabel()}.</td></tr>`}</tbody>
    <tfoot><tr class="tot"><td colspan="4">Balance — ${esc(title)}</td>
     <td class="right">${money(run)}</td></tr></tfoot></table></div>
    <p class="words"><span>Note:</span> ${how}
    Balance Sheet-il Capital Account / Loans blank aanenkil opening capital/loan enter cheythittilla ennaanu artham —
    balancing figure “Difference in opening balances”-il aanu.</p>`}
- return reportShell(title,"As on "+fmtDate(upto),inner,
-  title+" — as on "+fmtDate(upto)+"\nBalance: "+money(shareTotal));
+ return reportShell(title,repLabel()+" · as on "+fmtDate(upto),inner,
+  title+" — "+repLabel()+" · as on "+fmtDate(upto)+"\nBalance: "+money(shareTotal));
 }
 function vStatement(){
  if(!parties.length)return emptyState("No parties yet","Add a customer or supplier first.",
   `<button onclick="go('customers')">+ Add Customer</button>`);
  if(!stmtPartyId||!parties.find(p=>p.id===stmtPartyId))stmtPartyId=parties[0].id;
  const p=parties.find(x=>x.id===stmtPartyId),isCust=p.type==="customer";
- const{y,m}=selYM(),k=monthKeyOf(y,m);
+ const{from:repFromD,to:repToD}=repRange();
  /* chronological signed entries (positive increases what they owe / we owe) */
  const entries=[];
  const open=num(p.opening_balance);
@@ -5275,9 +5328,9 @@ function vStatement(){
    if(amt)entries.push({date:j.date,created:j.created_at,
     desc:"Journal — "+(j.narration||l.account_name||"Journal"),amt})})});
  entries.sort((a,b)=>(a.date||"").localeCompare(b.date||"")||String(a.created||"").localeCompare(String(b.created||"")));
- entries.forEach(e=>{if(e.date<k+"-01")bf+=e.amt});
+ entries.forEach(e=>{if(e.date<repFromD)bf+=e.amt});
  let run=r2(bf);
- const rows=entries.filter(e=>(e.date||"").startsWith(k)).map(e=>{
+ const rows=entries.filter(e=>e.date>=repFromD&&e.date<=repToD).map(e=>{
   run=r2(run+e.amt);
   return`<tr><td style="white-space:nowrap">${fmtDate(e.date)}</td><td>${esc(e.desc)}</td>
    <td class="right">${e.amt>0?money(e.amt):"—"}</td>
@@ -5290,23 +5343,23 @@ function vStatement(){
    <th class="right">${isCust?"Debit (Bill)":"Credit (Bill)"}</th>
    <th class="right">${isCust?"Credit (Paid)":"Debit (Paid)"}</th>
    <th class="right">Balance</th></tr></thead>
-  <tbody><tr><td style="white-space:nowrap">${fmtDate(k+"-01")}</td>
+  <tbody><tr><td style="white-space:nowrap">${fmtDate(from)}</td>
    <td><b>Opening balance brought forward</b></td><td class="right">—</td><td class="right">—</td>
    <td class="right"><b>${money(Math.abs(bf))} ${bf>=0?(isCust?"Dr":"Cr"):(isCust?"Cr":"Dr")}</b></td></tr>
-  ${rows||`<tr><td colspan="5" class="muted center" style="padding:26px">No entries in ${monthLabelText()}.</td></tr>`}
-  </tbody><tfoot><tr class="tot"><td colspan="4">Closing balance — ${monthLabelText()}</td>
+  ${rows||`<tr><td colspan="5" class="muted center" style="padding:26px">No entries in ${repLabel()}.</td></tr>`}
+  </tbody><tfoot><tr class="tot"><td colspan="4">Closing balance — ${repLabel()}</td>
    <td class="right">${money(Math.abs(run))} ${run>=0?(isCust?"Dr":"Cr"):(isCust?"Cr":"Dr")}</td></tr></tfoot></table></div>
   <p class="words"><span>Current balance (all entries):</span> <b>${money(Math.abs(closing))} ${closing>0?(isCust?"Receivable":"Payable"):closing<0?"Advance":"Settled"}</b></p>`;
  return `<div class="card noPrint"><label style="margin-top:0">Select Party</label>
   <select onchange="stmtPartyId=this.value;render()">
   ${parties.map(x=>`<option value="${x.id}" ${x.id===stmtPartyId?"selected":""}>${esc(x.name)} (${x.type}) — bal ${money(Math.abs(partyBalance(x)))}</option>`).join("")}
   </select></div>`
-  +reportShell("Party Statement",p.name+" · "+monthLabelText(),inner,
-   "Statement of Account — "+p.name+" — "+monthLabelText()+
+  +reportShell("Party Statement",p.name+" · "+repLabel(),inner,
+   "Statement of Account — "+p.name+" — "+repLabel()+
    "\nClosing balance: "+money(Math.abs(run))+"\nCurrent balance: "+money(Math.abs(closing)));
 }
 function vRecPay(){
- const{y,m}=selYM(),upto=monthEndStr(y,m),rp=receivablePayable(upto);
+ const upto=repRange().to,rp=receivablePayable(upto);
  const rowsFor=type=>parties.filter(p=>p.type===type)
   .map(p=>({p,b:partyBalance(p,upto)})).filter(x=>x.b!==0)
   .sort((a,b)=>b.b-a.b)
@@ -5320,8 +5373,8 @@ function vRecPay(){
    ?"Sundry Debtors detail — customers mathram":"Sundry Creditors detail — suppliers mathram"):"")
   +(recPayFilter==="customer"?custSec:recPayFilter==="supplier"?suppSec:custSec+suppSec)
   +(recPayFilter==="customer"?`<p class="words"><span>Payment reminder ayakkan:</span> Menu → Money → Payment Reminders.</p>`:"");
- return reportShell("Receivable & Payable","As on "+fmtDate(upto),inner,
-  "Receivable & Payable — as on "+fmtDate(upto)+"\nTotal Receivable: "+money(rp.rec)+"\nTotal Payable: "+money(rp.pay));
+ return reportShell("Receivable & Payable",repLabel()+" · as on "+fmtDate(upto),inner,
+  "Receivable & Payable — "+repLabel()+" · as on "+fmtDate(upto)+"\nTotal Receivable: "+money(rp.rec)+"\nTotal Payable: "+money(rp.pay));
 }
 /* ---------- GST REPORT: GSTR-1 / GSTR-3B / HSN ----------
    All figures come from the same sales/purchase invoices used by
@@ -5353,13 +5406,13 @@ function gstSumRows(rows){
   t.igst+=r.igst;t.total+=r.total});
  ["taxable","cgst","sgst","igst","total"].forEach(f=>t[f]=r2(t[f]));
  t.gst=r2(t.cgst+t.sgst+t.igst);return t;}
-function gstData(y,m){
- const k=monthKeyOf(y,m);
+function gstData(from,to){
+ const k=from+"_to_"+to;
  const byDate=(a,b)=>(a.date||"").localeCompare(b.date||"")
   ||String(a.number).localeCompare(String(b.number));
- const sales=invoices.filter(i=>i.type==="sales"&&(i.date||"").startsWith(k))
+ const sales=invoices.filter(i=>i.type==="sales"&&i.date>=from&&i.date<=to)
   .map(gstInvoiceRow).sort(byDate);
- const purchases=invoices.filter(i=>i.type==="purchase"&&(i.date||"").startsWith(k))
+ const purchases=invoices.filter(i=>i.type==="purchase"&&i.date>=from&&i.date<=to)
   .map(gstInvoiceRow).sort(byDate);
  const b2b=sales.filter(r=>r.b2b),b2c=sales.filter(r=>!r.b2b);
  const nilRows=sales.filter(r=>r.rate===0||(r.cgst+r.sgst+r.igst)===0);
@@ -5421,7 +5474,7 @@ function gstInvTable(rows,emptyText){
    <td class="right">${money(t.sgst)}</td><td class="right">${money(t.igst)}</td>
    <td class="right">${money(t.total)}</td></tr></tfoot></table></div>`;}
 function gstHsnTable(hsn){
- if(!hsn.length)return `<p class="muted">No outward supplies in this month.</p>`;
+ if(!hsn.length)return `<p class="muted">No outward supplies in this period.</p>`;
  const t=gstSumRows(hsn.map(h=>({taxable:h.taxable,cgst:h.cgst,sgst:h.sgst,igst:h.igst,total:h.total})));
  return `<div class="scroll"><table class="gstTable"><thead><tr>
   <th>HSN / SAC</th><th>Description</th><th>UQC</th><th class="right">Qty</th>
@@ -5440,7 +5493,7 @@ function gstHsnTable(hsn){
    <td class="right">${money(t.total)}</td></tr></tfoot></table></div>`;}
 function gstExportExcel(){
  if(!window.XLSX)return msg("Excel library still loading — try again in a moment.");
- const{y,m}=selYM(),d=gstData(y,m),label=monthLabelText();
+ const _r=repRange(),d=gstData(_r.from,_r.to),label=repLabel();
  const wb=XLSX.utils.book_new();
  const add=(name,rows,widths)=>{const ws=XLSX.utils.aoa_to_sheet(rows);
   ws["!cols"]=widths.map(w=>({wch:w}));XLSX.utils.book_append_sheet(wb,ws,name)};
@@ -5491,7 +5544,7 @@ function gstExportExcel(){
  XLSX.writeFile(wb,"DEPTO-GST-"+d.k+".xlsx");
  msg("GST Excel downloaded ✅ — GSTR-1, GSTR-3B, HSN sheets CA-kku ayakkam.",1);}
 function vGST(){
- const{y,m}=selYM(),d=gstData(y,m);
+ const _r=repRange(),d=gstData(_r.from,_r.to);
  const summaryRows=[
   ["B2B outward supplies ("+d.b2bTot.count+" invoices) — taxable",d.b2bTot.taxable],
   ["B2C outward supplies ("+d.b2cTot.count+" invoices) — taxable",d.b2cTot.taxable],
@@ -5511,13 +5564,13 @@ function vGST(){
    <button onclick="gstExportExcel()">⬇ Export Excel for CA (GSTR-1 · GSTR-3B · HSN)</button></div>
   <p class="words"><span>GSTIN:</span> <b>${esc(settings.gstin||"—")}</b> ·
    <span>State:</span> <b>${esc(settings.state||"—")}</b> ·
-   <span>Period:</span> <b>${esc(monthLabelText())}</b></p>
+   <span>Period:</span> <b>${esc(repLabel())}</b></p>
   <h4 class="gstH">GSTR-1 Summary — Outward Supplies</h4>
   ${reportTable(summaryRows)}
   <h4 class="gstH">GSTR-1 — B2B Invoices (Customer GSTIN)</h4>
-  ${gstInvTable(d.b2b,"No B2B sales invoices in "+monthLabelText()+".")}
+  ${gstInvTable(d.b2b,"No B2B sales invoices in "+repLabel()+".")}
   <h4 class="gstH">GSTR-1 — B2C Invoices (No GSTIN)</h4>
-  ${gstInvTable(d.b2c,"No B2C sales invoices in "+monthLabelText()+".")}
+  ${gstInvTable(d.b2c,"No B2C sales invoices in "+repLabel()+".")}
   <h4 class="gstH">GSTR-3B Summary</h4>
   ${reportTable(threeBRows.slice(0,-1))}
   <p class="words"><span>Net split:</span> CGST <b>${money(d.net.cgst)}</b> ·
@@ -5527,8 +5580,8 @@ function vGST(){
   <h4 class="gstH">HSN Summary — Outward Supplies</h4>
   ${gstHsnTable(d.hsn)}
   <p class="words"><span>Note:</span> Summary for filing reference — ITC eligibility, reverse charge, credit notes and adjustments separate aayi track cheyyunnilla. Please verify with your CA / GST portal before filing.</p>`;
- return reportShell("GST Report — GSTR-1 / GSTR-3B / HSN",monthLabelText(),inner,
-  "GST Report — "+monthLabelText()+
+ return reportShell("GST Report — GSTR-1 / GSTR-3B / HSN",repLabel(),inner,
+  "GST Report — "+repLabel()+
   "\nB2B taxable: "+money(d.b2bTot.taxable)+" ("+d.b2bTot.count+" invoices)"+
   "\nB2C taxable: "+money(d.b2cTot.taxable)+" ("+d.b2cTot.count+" invoices)"+
   "\nOutput GST: "+money(d.out.gst)+
@@ -5536,29 +5589,28 @@ function vGST(){
   "\nNet Payable: "+money(d.net.total));}
 
 function vDayBook(){
- const{y,m}=selYM(),k=monthKeyOf(y,m);
- const rows=[...invoices.filter(i=>(i.date||"").startsWith(k)).map(i=>({date:i.date,created:i.created_at,
+ const rows=[...invoices.filter(i=>inRepRange(i.date)).map(i=>({date:i.date,created:i.created_at,
     desc:(i.type==="sales"?"Sales invoice ":"Purchase bill ")+i.number+" · "+partyName(i.party_id),
     amt:num(i.total),tag:i.type==="sales"?"Sales":"Purchase"})),
-   ...vouchers.filter(v=>(v.date||"").startsWith(k)).map(v=>({date:v.date,created:v.created_at,
+   ...vouchers.filter(v=>inRepRange(v.date)).map(v=>({date:v.date,created:v.created_at,
     desc:v.type[0].toUpperCase()+v.type.slice(1)+(v.party_id?" · "+partyName(v.party_id):"")+
      (v.category?" · "+v.category:"")+" ("+v.account+(v.type==="transfer"?" → "+v.transfer_to:"")+")"+
      (allocSummaryText(v)?" "+allocSummaryText(v):"")+
      (v.note?" · "+v.note:""),amt:num(v.amount),tag:v.type[0].toUpperCase()+v.type.slice(1)})),
-   ...stockOuts.filter(so=>(so.date||"").startsWith(k)).map(so=>({date:so.date,created:so.created_at,
+   ...stockOuts.filter(so=>inRepRange(so.date)).map(so=>({date:so.date,created:so.created_at,
     desc:"Stock Out — "+(so.item_name||"Item")+" × "+qtyFmt(so.qty)
      +(so.project?" · Project: "+so.project:"")+(so.notes?" · "+so.notes:""),
     amt:stockOutValue(so),tag:"Stock Out"})),
-   ...assets.filter(a=>(a.purchase_date||"").startsWith(k)).map(a=>({date:a.purchase_date,created:a.created_at,
+   ...assets.filter(a=>inRepRange(a.purchase_date)).map(a=>({date:a.purchase_date,created:a.created_at,
     desc:"Asset Purchased — "+(a.name||"Asset")+" ("+(a.category||"")+")"
      +(a.supplier?" · "+a.supplier:"")+(a.invoice_number?" · Bill "+a.invoice_number:"")
      +" · payment recorded separately",amt:assetCost(a),tag:"Asset"})),
-   ...assets.filter(a=>(a.disposal_date||"").startsWith(k)
+   ...assets.filter(a=>inRepRange(a.disposal_date)
      &&(a.status==="Sold"||a.status==="Scrapped")).map(a=>({date:a.disposal_date,created:a.created_at,
     desc:"Asset "+a.status+" — "+(a.name||"Asset")+" · Sale value "+money(a.sale_value)
      +" · "+(assetDisposalGainLoss(a)>=0?"Profit ":"Loss ")+money(Math.abs(assetDisposalGainLoss(a))),
     amt:num(a.sale_value),tag:"Asset Disposal"})),
-   ...journals.filter(j=>(j.date||"").startsWith(k)).map(j=>({date:j.date,created:j.created_at,
+   ...journals.filter(j=>inRepRange(j.date)).map(j=>({date:j.date,created:j.created_at,
     desc:"Journal — "+(j.narration||journalLines(j).map(l=>
       (l.debit?"Dr ":"Cr ")+(l.party_id?partyName(l.party_id):l.account_name||l.account_type)).join(", ")),
     amt:num(j.total),tag:"Journal"}))]
@@ -5568,10 +5620,10 @@ function vDayBook(){
   <tbody>${rows.map(r=>`<tr><td style="white-space:nowrap">${fmtDate(r.date)}</td>
    <td><span class="pill dr">${esc(r.tag)}</span></td><td>${esc(r.desc)}</td>
    <td class="right"><b>${money(r.amt)}</b></td></tr>`).join("")||
-   `<tr><td colspan="4" class="muted center" style="padding:26px">No entries in ${monthLabelText()}.</td></tr>`}
+   `<tr><td colspan="4" class="muted center" style="padding:26px">No entries in ${repLabel()}.</td></tr>`}
   </tbody></table></div>`;
- return reportShell("Day Book",monthLabelText()+" · "+rows.length+" entries",inner,
-  "Day Book — "+monthLabelText()+"\n"+rows.length+" entries");
+ return reportShell("Day Book",repLabel()+" · "+rows.length+" entries",inner,
+  "Day Book — "+repLabel()+"\n"+rows.length+" entries");
 }
 
 /* ---------- SETTINGS ---------- */
