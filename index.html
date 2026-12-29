@@ -769,6 +769,7 @@ let journals=[],journalError="",journalForm=null;
 let stockOuts=[],stockOutError="",editStockOutId="",stockOutProjectFilter="";
 let assets=[],assetError="",editAssetId="",viewAssetId="";
 let projProfitProject="";
+let reminderAgeFilter="all";
 let docForm=null;           // quotation / sales order being created/edited/viewed
 let tab="dashboard",shareInfo={title:"DEPTO ERP",body:""};
 let invForm=null;           // invoice being created/edited
@@ -783,7 +784,7 @@ const AU_TAB_MODULE={dashboard:"dashboard",sales:"sales",newSales:"sales",invoic
  salesOrders:"salesOrders",newSalesOrder:"salesOrders",salesOrderView:"salesOrders",
  purchase:"purchase",newPurchase:"purchase",stockOut:"stockOut",
  receipts:"money",payments:"money",expenses:"money",journals:"money",journalView:"money",
- voucherForm:"money",cashbook:"money",bankbook:"money",assets:"assets",assetView:"assets",
+ voucherForm:"money",cashbook:"money",bankbook:"money",reminders:"money",assets:"assets",assetView:"assets",
  customers:"masters",suppliers:"masters",items:"masters",
  pl:"reports",bs:"reports",inventory:"reports",depreciation:"reports",statement:"reports",
  recpay:"reports",gst:"reports",daybook:"reports",projectProfit:"reports",settings:"settings",users:"settings",backup:"settings"};
@@ -831,7 +832,7 @@ const MENU=[
  ["Dashboard",[["dashboard","Dashboard"]]],
  ["Sales",[["sales","Sales Invoices"],["newSales","New Sales Invoice"],["quotations","Quotations"],["newQuotation","New Quotation"],["salesOrders","Sales Orders"],["newSalesOrder","New Sales Order"]]],
  ["Purchase",[["purchase","Purchase Bills"],["newPurchase","New Purchase"],["stockOut","Manual Stock Out"]]],
- ["Money",[["receipts","Receipts"],["payments","Payments"],["expenses","Expenses"],["journals","Journal Entries"],["cashbook","Cash Book"],["bankbook","Bank Book"]]],
+ ["Money",[["receipts","Receipts"],["payments","Payments"],["reminders","Payment Reminders"],["expenses","Expenses"],["journals","Journal Entries"],["cashbook","Cash Book"],["bankbook","Bank Book"]]],
  ["Masters",[["customers","Customers"],["suppliers","Suppliers"],["items","Items / Stock"]]],
  ["Assets",[["assets","Fixed Assets"]]],
  ["Reports",[["pl","Profit & Loss"],["bs","Balance Sheet"],["projectProfit","Project Profit"],["inventory","Inventory Report"],["depreciation","Depreciation Report"],["statement","Party Statement"],["recpay","Receivable & Payable"],["gst","GST Report"],["daybook","Day Book"]]],
@@ -879,7 +880,7 @@ function render(){
   quotations:()=>vDocList("quotation"),newQuotation:()=>vDocForm("quotation"),quotationView:()=>vDocView("quotation"),
   salesOrders:()=>vDocList("order"),newSalesOrder:()=>vDocForm("order"),salesOrderView:()=>vDocView("order"),
   receipts:()=>vVoucherList("receipt"),payments:()=>vVoucherList("payment"),expenses:()=>vVoucherList("expense"),
-  journals:vJournals,journalView:vJournalView,
+  journals:vJournals,journalView:vJournalView,reminders:vPaymentReminders,
   cashbook:()=>vBook("cash"),bankbook:()=>vBook("bank"),
   customers:()=>vParties("customer"),suppliers:()=>vParties("supplier"),items:vItems,
   stockOut:vStockOut,assets:vAssets,assetView:vAssetView,pl:vPL,bs:vBS,projectProfit:vProjectProfit,inventory:vInventory,depreciation:vDepreciation,statement:vStatement,recpay:vRecPay,gst:vGST,daybook:vDayBook,settings:vSettings,users:vUsers,backup:vBackup,
@@ -2689,6 +2690,132 @@ function reportShell(title,subtitle,innerHtml,shareBody){
   <h2>${esc(title)}</h2><h3>${esc(settings.company_name||"DEPTO DESIGNS")} · ${esc(subtitle)}</h3>
   ${innerHtml}
   ${boolSetting("show_signature")?`<div class="sig"><span>Prepared by</span><span>For ${esc(settings.company_name||"DEPTO DESIGNS")}<br><br>Authorised Signatory</span></div>`:""}
+ </div>`;
+}
+
+
+/* ---------- PAYMENT REMINDERS (WhatsApp / Mail) ----------
+   Outstanding sales invoices only (balance > 0). Sending a reminder
+   is communication, like Print/Share, so viewers with Sales or Money
+   module access may send reminders without edit authorisation; no
+   data is changed. Party phone/email already exist on erp_parties. */
+function normalizeWaPhone(phone){
+ let d=String(phone||"").replace(/\D/g,"");
+ if(d.startsWith("00"))d=d.slice(2);
+ if(d.length===10)d="91"+d;
+ else if(d.length===11&&d.startsWith("0"))d="91"+d.slice(1);
+ if(d.length<11||d.length>15)return "";
+ return d;
+}
+function invoiceAgeDays(inv,today){
+ const a=new Date((inv&&inv.date||"")+"T00:00:00"),b=new Date((today||todayStr())+"T00:00:00");
+ if(isNaN(a)||isNaN(b))return 0;
+ return Math.max(0,Math.round((b-a)/86400000));
+}
+function outstandingReminderRows(){
+ const custTotals={};
+ const rows=invoices.filter(i=>i.type==="sales")
+  .map(inv=>{const party=parties.find(p=>p.id===inv.party_id)||{};
+   const balance=r2(num(inv.total)-num(inv.paid_amount));
+   return{inv,party,balance,age:invoiceAgeDays(inv)}})
+  .filter(r=>r.balance>0.005)
+  .sort((a,b)=>b.age-a.age||String(a.inv.date||"").localeCompare(String(b.inv.date||"")));
+ rows.forEach(r=>{const k=r.inv.party_id||r.party.name||"—";
+  custTotals[k]=r2((custTotals[k]||0)+r.balance)});
+ rows.forEach(r=>{r.customerTotal=custTotals[r.inv.party_id||r.party.name||"—"]||r.balance});
+ return rows;
+}
+function reminderBankLines(){
+ if(!(settings.bank_name||settings.account_number||settings.ifsc||settings.account_holder))return[];
+ return["","Bank details for payment:",
+  ...(settings.account_holder?["Account Name: "+settings.account_holder]:[]),
+  ...(settings.bank_name?["Bank: "+settings.bank_name+(settings.bank_branch?", "+settings.bank_branch:"")]:[]),
+  ...(settings.account_number?["Account No: "+settings.account_number]:[]),
+  ...(settings.ifsc?["IFSC: "+settings.ifsc]:[])];
+}
+function reminderMessage(r){
+ const co=settings.company_name||"DEPTO DESIGNS";
+ return["Assalamu Alaikum "+(r.party.name||"Sir/Madam")+",",
+  "",
+  "Ithu "+co+"-il ninnulla oru polite payment reminder aanu.",
+  "",
+  "Invoice No: "+(r.inv.number||"—"),
+  "Invoice Date: "+fmtDate(r.inv.date),
+  ...(r.inv.project?["Project: "+r.inv.project]:[]),
+  "Invoice Total: "+money(r.inv.total),
+  "Paid: "+money(r.inv.paid_amount),
+  "Balance Due: "+money(r.balance),
+  ...(r.customerTotal>r.balance?["Total balance (all invoices): "+money(r.customerTotal)]:[]),
+  ...reminderBankLines(),
+  "",
+  "Dayavaayi balance amount adachu theerkkanam ennu apekshikkunnu. Payment cheythathinu shesham screenshot ayachu thannal nannayirikkum.",
+  "",
+  "Thank you for your support.",
+  co+(settings.phone?" · "+settings.phone:"")].join("\n");
+}
+function reminderRowById(id){return outstandingReminderRows().find(r=>r.inv.id===id)}
+function sendWhatsAppReminder(id){
+ const r=reminderRowById(id);if(!r)return msg("Invoice kandilla / balance settled aanu.");
+ const phone=normalizeWaPhone(r.party.phone);
+ if(!phone)return msg((r.party.name||"Customer")+"-inte valid phone number illa. Menu → Customers-il phone add cheyyu.");
+ window.open("https://wa.me/"+phone+"?text="+encodeURIComponent(reminderMessage(r)),"_blank");
+}
+function sendMailReminder(id){
+ const r=reminderRowById(id);if(!r)return msg("Invoice kandilla / balance settled aanu.");
+ const email=String(r.party.email||"").trim();
+ if(!email)return msg((r.party.name||"Customer")+"-inte email illa. Menu → Customers-il email add cheyyu.");
+ const subject="Payment Reminder — Invoice "+(r.inv.number||"")+" — "+(settings.company_name||"DEPTO DESIGNS");
+ window.location.href="mailto:"+encodeURIComponent(email)+"?subject="+encodeURIComponent(subject)+
+  "&body="+encodeURIComponent(reminderMessage(r));
+}
+async function sendInvoicePdfWhatsApp(id,btn){
+ const r=reminderRowById(id);if(!r)return msg("Invoice kandilla / balance settled aanu.");
+ viewInvoice(id); /* renders invoice print area + shareInfo */
+ await sendPdfShare("whatsapp",null);
+}
+function vPaymentReminders(){
+ const all=outstandingReminderRows();
+ const minAge=reminderAgeFilter==="all"?0:+reminderAgeFilter;
+ const rows=all.filter(r=>r.age>=minAge);
+ const tot=rows.reduce((t,r)=>t+r.balance,0);
+ const allTot=all.reduce((t,r)=>t+r.balance,0);
+ const custCount=new Set(rows.map(r=>r.inv.party_id||r.party.name)).size;
+ const overdue30=all.filter(r=>r.age>=30);
+ const overdue30Tot=overdue30.reduce((t,r)=>t+r.balance,0);
+ const fbtn=(v,label)=>`<button class="small ${reminderAgeFilter===v?"":"ghost"}" onclick="reminderAgeFilter='${v}';render()">${label}</button>`;
+ const agePill=a=>`<span class="pill ${a>=30?"unpaid":a>=15?"partial":"dr"}">${a} day${a===1?"":"s"}</span>`;
+ return `<div class="kpis">
+  <div class="kpi purple"><div class="klabel">Total Outstanding</div><div class="kval">${money(allTot)}</div><div class="ksub">${all.length} invoice(s) · all customers</div></div>
+  <div class="kpi"><div class="klabel">Showing</div><div class="kval">${money(tot)}</div><div class="ksub">${rows.length} invoice(s) · ${custCount} customer(s)</div></div>
+  <div class="kpi red"><div class="klabel">30+ Days Overdue</div><div class="kval">${money(overdue30Tot)}</div><div class="ksub">${overdue30.length} invoice(s)</div></div>
+ </div>
+ <div class="card"><h3 style="margin-top:0">Payment Reminders</h3>
+ <p class="muted">Balance ulla sales invoices mathram. WhatsApp reminder customer-inte phone-ilekku polite message aayi open aavum; Invoice PDF button actual PDF share cheyyum. Reminder ayakkunnathu communication aanu — Sales / Money module ulla viewer-inum ayakkam, data change aavilla.</p>
+ <div class="toolbar">
+  <input class="search" type="search" placeholder="Search customer, phone, invoice no, project…" oninput="filterRows(this)">
+  ${fbtn("all","All")}${fbtn("7","7+ days")}${fbtn("15","15+ days")}${fbtn("30","30+ days")}
+ </div>
+ ${rows.length?`<div class="scroll"><table><thead><tr>
+   <th>Customer</th><th>Invoice</th><th>Age</th>
+   <th class="right">Total</th><th class="right">Paid</th><th class="right">Balance</th><th>Reminder</th></tr></thead>
+  <tbody>${rows.map(r=>`<tr data-search="${esc(((r.party.name||"")+" "+(r.party.phone||"")+" "+(r.party.email||"")+" "+(r.inv.number||"")+" "+(r.inv.project||"")).toLowerCase())}">
+   <td><b>${esc(r.party.name||"—")}</b>${r.party.phone?`<br><span class="muted">${esc(r.party.phone)}</span>`:`<br><span class="muted">Phone illa</span>`}
+    ${r.customerTotal>r.balance?`<br><span class="muted">Customer total due: ${money(r.customerTotal)}</span>`:""}</td>
+   <td><b>${esc(r.inv.number||"—")}</b><br><span class="muted">${fmtDate(r.inv.date)}${r.inv.project?" · "+esc(r.inv.project):""}</span></td>
+   <td>${agePill(r.age)}</td>
+   <td class="right">${money(r.inv.total)}</td>
+   <td class="right">${money(r.inv.paid_amount)}</td>
+   <td class="right"><b>${money(r.balance)}</b></td>
+   <td style="white-space:nowrap">
+    <button class="small waBtn" onclick="sendWhatsAppReminder('${r.inv.id}')">💬 WhatsApp Reminder</button>
+    <button class="small waBtn" onclick="sendInvoicePdfWhatsApp('${r.inv.id}',this)">Send Invoice PDF (WhatsApp)</button>
+    <button class="small ghost" onclick="sendMailReminder('${r.inv.id}')">✉️ Mail Reminder</button>
+    <button class="small ghost" onclick="viewInvoice('${r.inv.id}')">View</button>
+   </td></tr>`).join("")}</tbody>
+  <tfoot><tr class="tot"><td colspan="5">Total balance (${rows.length} invoice${rows.length===1?"":"s"})</td>
+   <td class="right">${money(tot)}</td><td></td></tr></tfoot></table></div>`
+ :`<div class="emptyState"><div class="emptyTitle">${all.length?"Ee filter-il outstanding invoices illa":"Outstanding invoices illa 🎉"}</div>
+   <p class="muted">${all.length?"Vere age filter select cheyyu.":"Ellaa sales invoice balance-um settled aanu."}</p></div>`}
  </div>`;
 }
 
@@ -5156,7 +5283,9 @@ function auCanEdit(){return auCanEditBase()||(!!auCurrent&&auEditUnlocked)}
 function auCan(mod){if(!auCurrent)return false;
  if(auCurrent.role==="super"||auCurrent.role==="owner")return true;
  return!!(auCurrent.modules&&auCurrent.modules[mod])}
-function auCanTab(t){if(t==="users")return auIsSuper();return auCan(auTabModule(t))}
+function auCanTab(t){if(t==="users")return auIsSuper();
+ if(t==="reminders")return auCan("sales")||auCan("money");
+ return auCan(auTabModule(t))}
 function auRequireEdit(){if(auCanEdit())return true;
  auAskSuperPassword();return false}
 function auRoleLabel(r){return r==="super"?"Super Admin":r==="owner"?"Owner (Viewer Only)":"Custom User"}
