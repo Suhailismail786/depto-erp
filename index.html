@@ -786,7 +786,7 @@ const AU_TAB_MODULE={dashboard:"dashboard",sales:"sales",newSales:"sales",invoic
  voucherForm:"money",cashbook:"money",bankbook:"money",assets:"assets",assetView:"assets",
  customers:"masters",suppliers:"masters",items:"masters",
  pl:"reports",bs:"reports",inventory:"reports",depreciation:"reports",statement:"reports",
- recpay:"reports",gst:"reports",daybook:"reports",projectProfit:"reports",settings:"settings",users:"settings"};
+ recpay:"reports",gst:"reports",daybook:"reports",projectProfit:"reports",settings:"settings",users:"settings",backup:"settings"};
 function auTabModule(t){if(t&&t.startsWith("st"))return"staff";return AU_TAB_MODULE[t]||"dashboard"}
 
 const $=id=>document.getElementById(id);
@@ -836,7 +836,7 @@ const MENU=[
  ["Assets",[["assets","Fixed Assets"]]],
  ["Reports",[["pl","Profit & Loss"],["bs","Balance Sheet"],["projectProfit","Project Profit"],["inventory","Inventory Report"],["depreciation","Depreciation Report"],["statement","Party Statement"],["recpay","Receivable & Payable"],["gst","GST Report"],["daybook","Day Book"]]],
  ["Staff",[["stStaff","Staff"],["stAttendance","Attendance"],["stOvertime","Overtime"],["stAdvances","Advances"],["stSalary","Salary"],["stTotalPayable","Total Payable"],["stPayslip","Payslip"],["stMonthlyReport","Monthly Report"],["stAttendanceReport","Attendance Report"],["stStaffList","Staff List"],["stImport","Bulk Import"],["stSettings","Staff Settings"]]],
- ["Settings",[["settings","Settings"],["users","User Management"]]]];
+ ["Settings",[["settings","Settings"],["users","User Management"],["backup","Backup & Export"]]]];
 const TITLES={};MENU.forEach(([,its])=>its.forEach(([k,t])=>TITLES[k]=t));
 TITLES.invoiceView="Invoice";TITLES.voucherForm="Voucher";
 TITLES.quotationView="Quotation";TITLES.salesOrderView="Sales Order";TITLES.journalView="Journal Entry";TITLES.assetView="Asset Details";
@@ -882,7 +882,7 @@ function render(){
   journals:vJournals,journalView:vJournalView,
   cashbook:()=>vBook("cash"),bankbook:()=>vBook("bank"),
   customers:()=>vParties("customer"),suppliers:()=>vParties("supplier"),items:vItems,
-  stockOut:vStockOut,assets:vAssets,assetView:vAssetView,pl:vPL,bs:vBS,projectProfit:vProjectProfit,inventory:vInventory,depreciation:vDepreciation,statement:vStatement,recpay:vRecPay,gst:vGST,daybook:vDayBook,settings:vSettings,users:vUsers,
+  stockOut:vStockOut,assets:vAssets,assetView:vAssetView,pl:vPL,bs:vBS,projectProfit:vProjectProfit,inventory:vInventory,depreciation:vDepreciation,statement:vStatement,recpay:vRecPay,gst:vGST,daybook:vDayBook,settings:vSettings,users:vUsers,backup:vBackup,
   stStaff:()=>stView(stVStaff),stAttendance:()=>stView(stVAtt),stOvertime:()=>stView(stVOT),
   stAdvances:()=>stView(stVAdv),stSalary:()=>stView(stVSalary),stTotalPayable:()=>stView(stVTotal),
   stPayslip:()=>stView(stVPayslip),stMonthlyReport:()=>stView(stVReport),
@@ -4925,6 +4925,214 @@ async function saveSettings(btn){if(!auRequireEdit())return;
 }
 
 /* ============================================================
+   BACKUP & EXPORT — full data backup (Excel / JSON).
+   Access: Super Admin, or a user with the Settings module ON.
+   A viewer without the Settings module cannot open this page.
+   Password hashes are NEVER exported. Image data (document
+   photos, logo, QR) is kept in the JSON backup; in Excel those
+   cells say the image is in the JSON backup (Excel cell limit).
+   Data is fetched fresh from Supabase (all months, paginated),
+   not just what is loaded on screen.
+   ============================================================ */
+/* [sheet label, table, optional type filter] */
+const BK_TABLES=[["Parties","erp_parties"],["Items","erp_items"],
+ ["Quotations","erp_quotations"],["Quotation Items","erp_quotation_items"],
+ ["Sales Orders","erp_sales_orders"],["Sales Order Items","erp_sales_order_items"],
+ ["Sales Invoices","erp_invoices","sales"],["Purchase Bills","erp_invoices","purchase"],
+ ["Invoice Items","erp_invoice_items"],["Vouchers","erp_vouchers"],
+ ["Journal","erp_journal_entries"],["Stock Out","erp_stock_out"],["Assets","erp_assets"],
+ ["Staff","staff"],["Attendance","attendance"],["Overtime","overtime"],
+ ["Advances","advances"],["Salary Adjustments","adjustments"],["Payments","payments"],
+ ["App Users","erp_app_users"]];
+let bkCounts=null,bkCountsLoading=false;
+function bkCanAccess(){return auIsSuper()||auCan("settings")}
+function bkLastBackup(){try{return localStorage.getItem("depto_erp_last_backup")||""}catch(e){return""}}
+function bkSetLastBackup(){try{localStorage.setItem("depto_erp_last_backup",new Date().toISOString())}catch(e){}}
+function bkStripRow(row){const o={};Object.keys(row||{}).forEach(k=>{
+ if(/password|secret|token/i.test(k))return;o[k]=row[k]});return o}
+async function bkFetchTable(table){
+ const rows=[],PAGE=1000;
+ for(let from=0;;from+=PAGE){
+  const{data,error}=await sb.from(table).select("*").range(from,from+PAGE-1);
+  if(error)throw error;
+  rows.push(...(data||[]));
+  if(!data||data.length<PAGE)break;
+ }
+ return rows.map(bkStripRow);
+}
+/* Fetch every backup table fresh. Missing optional tables are
+   reported, not fatal — the rest of the backup still downloads. */
+async function bkFetchAll(onlyLabels){
+ const wanted=BK_TABLES.filter(([label])=>!onlyLabels||onlyLabels.includes(label));
+ const tables=[...new Set(wanted.map(([,t])=>t))];
+ const raw={},errors=[];
+ await Promise.all(tables.map(async t=>{
+  try{raw[t]=await bkFetchTable(t)}
+  catch(e){raw[t]=[];errors.push(t+": "+((e&&e.message)||e))}
+ }));
+ const data={};
+ wanted.forEach(([label,t,type])=>{
+  data[label]=type?raw[t].filter(r=>r.type===type):raw[t]});
+ let erpSettings=[],staffSettings=[];
+ if(!onlyLabels){
+  try{erpSettings=await bkFetchTable("erp_settings")}
+  catch(e){errors.push("erp_settings: "+((e&&e.message)||e))}
+  try{staffSettings=await bkFetchTable("settings")}
+  catch(e){errors.push("settings: "+((e&&e.message)||e))}
+ }
+ return{data,erpSettings,staffSettings,errors};
+}
+async function bkEnsureCounts(){
+ if(bkCounts||bkCountsLoading)return;
+ bkCountsLoading=true;
+ const counts={};
+ await Promise.all(BK_TABLES.map(async([label,t,type])=>{
+  try{
+   let q=sb.from(t).select("*",{count:"exact",head:true});
+   if(type)q=q.eq("type",type);
+   const{count,error}=await q;
+   counts[label]=error?null:(count||0);
+  }catch(e){counts[label]=null}
+ }));
+ bkCounts=counts;bkCountsLoading=false;
+ if(tab==="backup")render();
+}
+function bkCell(v){
+ if(v==null)return"";
+ if(typeof v==="number"||typeof v==="boolean")return v;
+ const s=typeof v==="object"?JSON.stringify(v):String(v);
+ if(s.startsWith("data:image")||s.startsWith("data:application"))
+  return"[image/file data omitted in Excel — full data in JSON backup]";
+ if(s.length>30000)return s.slice(0,30000)+"… [truncated — full data in JSON backup]";
+ return s;
+}
+function bkSheetRows(rows){
+ if(!rows.length)return[["(no records)"]];
+ const keys=[];rows.forEach(r=>Object.keys(r).forEach(k=>{if(!keys.includes(k))keys.push(k)}));
+ return[keys,...rows.map(r=>keys.map(k=>bkCell(r[k])))];
+}
+function bkSettingsRows(erpSettings,staffSettings){
+ const rows=[["Source","Key","Value"]];
+ const add=(src,list)=>list.forEach(r=>Object.keys(r).forEach(k=>{
+  if(/password|secret|token/i.test(k))return;
+  rows.push([src,k,bkCell(r[k])])}));
+ add("ERP Settings",erpSettings);add("Staff Settings",staffSettings);
+ if(rows.length===1)rows.push(["(no settings saved)","",""]);
+ return rows;
+}
+function bkBuildWorkbook(title,data,erpSettings,staffSettings,errors){
+ const wb=XLSX.utils.book_new();
+ const addSheet=(name,rows)=>{
+  const ws=XLSX.utils.aoa_to_sheet(rows);
+  const head=rows[0]||[];
+  ws["!cols"]=head.map((h,i)=>{
+   let w=Math.max(12,String(h).length+2);
+   for(let r=1;r<Math.min(rows.length,60);r++)
+    w=Math.max(w,Math.min(42,String(rows[r][i]??"").length+2));
+   return{wch:w}});
+  if(rows.length>1&&head.length>1)
+   ws["!autofilter"]={ref:XLSX.utils.encode_range({s:{r:0,c:0},e:{r:rows.length-1,c:head.length-1}})};
+  XLSX.utils.book_append_sheet(wb,ws,name.slice(0,31))};
+ const labels=Object.keys(data);
+ const total=labels.reduce((t,l)=>t+data[l].length,0);
+ addSheet("Summary",[
+  ["DEPTO ERP — "+title],
+  ["Company",settings.company_name||"DEPTO DESIGNS"],
+  ["Generated",new Date().toLocaleString("en-IN")],
+  ["Generated by",auCurrent?auCurrent.user_id+" ("+auRoleLabel(auCurrent.role)+")":""],
+  [],["Sheet","Records"],
+  ...labels.map(l=>[l,data[l].length]),
+  ...(erpSettings||staffSettings?[["Settings",(erpSettings||[]).length+(staffSettings||[]).length]]:[]),
+  ["Total records",total],[],
+  ["Note: Passwords / password hashes are never included in backups."],
+  ["Note: Document photos, logo and QR image data are in the JSON backup; Excel cells note where they were omitted."],
+  ...(errors&&errors.length?[[],["Tables that could not be read (may not be created yet):"],...errors.map(e=>[e])]:[])
+ ]);
+ labels.forEach(l=>addSheet(l,bkSheetRows(data[l])));
+ if(erpSettings||staffSettings)
+  addSheet("Settings",bkSettingsRows(erpSettings||[],staffSettings||[]));
+ return{wb,total};
+}
+function bkStamp(){return todayStr()}
+async function bkDownloadFull(kind,btn){
+ if(!bkCanAccess())return msg("Backup Super Admin-inum Settings module ulla user-inum mathram aanu.");
+ if(kind==="excel"&&!window.XLSX)return msg("Excel library still loading — try again in a moment.");
+ const old=btn?btn.textContent:"";
+ if(btn){btn.disabled=true;btn.textContent="Preparing backup…"}
+ try{
+  const{data,erpSettings,staffSettings,errors}=await bkFetchAll(null);
+  const total=Object.values(data).reduce((t,r)=>t+r.length,0);
+  if(kind==="excel"){
+   const{wb}=bkBuildWorkbook("Full Backup",data,erpSettings,staffSettings,errors);
+   XLSX.writeFile(wb,"DEPTO-Backup-"+bkStamp()+".xlsx");
+  }else{
+   const payload={app:"DEPTO ERP",company:settings.company_name||"DEPTO DESIGNS",
+    exported_at:new Date().toISOString(),
+    exported_by:auCurrent?auCurrent.user_id:"",
+    note:"Passwords / password hashes are never included. App Users sheet has no password hashes.",
+    tables:data,settings:{erp_settings:erpSettings,staff_settings:staffSettings},
+    ...(errors.length?{tables_not_read:errors}:{})};
+   const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
+   const a=document.createElement("a");
+   a.href=URL.createObjectURL(blob);a.download="DEPTO-Backup-"+bkStamp()+".json";
+   document.body.appendChild(a);a.click();a.remove();
+   setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  }
+  bkSetLastBackup();bkCounts=null;
+  render();
+  msg("✅ Full backup downloaded ("+(kind==="excel"?"Excel":"JSON")+") — "+total+" records."
+   +(errors.length?" ⚠ "+errors.length+" table(s) read cheyyan pattiyilla (Summary sheet / JSON-il note und).":""),1);
+ }catch(e){msg("Backup failed: "+((e&&e.message)||e))}
+ finally{if(btn&&document.body.contains(btn)){btn.disabled=false;btn.textContent=old}}
+}
+async function bkDownloadPart(kind,btn){
+ if(!bkCanAccess())return msg("Export Super Admin-inum Settings module ulla user-inum mathram aanu.");
+ if(!window.XLSX)return msg("Excel library still loading — try again in a moment.");
+ const MAP={parties:{labels:["Parties"],title:"Parties Export",file:"DEPTO-Parties-"},
+  invoices:{labels:["Sales Invoices","Purchase Bills","Invoice Items"],title:"Invoices Export",file:"DEPTO-Invoices-"},
+  staff:{labels:["Staff","Attendance","Overtime","Advances","Salary Adjustments","Payments"],title:"Staff Export",file:"DEPTO-Staff-"}};
+ const cfg=MAP[kind];if(!cfg)return;
+ const old=btn?btn.textContent:"";
+ if(btn){btn.disabled=true;btn.textContent="Preparing…"}
+ try{
+  const{data,errors}=await bkFetchAll(cfg.labels);
+  const{wb,total}=bkBuildWorkbook(cfg.title,data,null,null,errors);
+  XLSX.writeFile(wb,cfg.file+bkStamp()+".xlsx");
+  msg("✅ "+cfg.title+" downloaded — "+total+" records.",1);
+ }catch(e){msg("Export failed: "+((e&&e.message)||e))}
+ finally{if(btn&&document.body.contains(btn)){btn.disabled=false;btn.textContent=old}}
+}
+function vBackup(){
+ if(!bkCanAccess())
+  return emptyState("Backup locked","Backup & Export Super Admin-inum Settings module ON aaya user-inum mathram aanu. Super Admin User Management-il Settings module ON cheythaal open aavum.");
+ bkEnsureCounts();
+ const last=bkLastBackup();
+ const lastTxt=last?new Date(last).toLocaleString("en-IN",{day:"2-digit",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"}):"Innu vare full backup eduthittilla (ee device-il)";
+ const rows=BK_TABLES.map(([label])=>{
+  const c=bkCounts?bkCounts[label]:undefined;
+  return`<tr><td>${esc(label)}</td><td class="right">${c===undefined?"…":c===null?"<span class='muted'>table missing</span>":c.toLocaleString("en-IN")}</td></tr>`}).join("");
+ const total=bkCounts?Object.values(bkCounts).reduce((t,c)=>t+(c||0),0):null;
+ return`<div class="card"><h3 style="margin-top:0">Backup &amp; Export</h3>
+ <p class="muted">Ella data-um (ella month-um) Supabase-il ninnu fresh aayi eduthu oru file aayi download cheyyam. <b>Passwords / password hashes orikkalum backup-il varilla.</b> Document photos, logo, QR image data JSON backup-il full undaavum; Excel-il aa cells-il note mathram varum.</p>
+ <p><b>Last full backup (ee device):</b> ${esc(lastTxt)}</p>
+ <div class="rowBtns">
+  <button onclick="bkDownloadFull('excel',this)">⬇ Download Full Backup Excel</button>
+  <button class="ghost" onclick="bkDownloadFull('json',this)">⬇ Download JSON Backup</button>
+ </div>
+ <h4>Individual Exports</h4>
+ <div class="rowBtns">
+  <button class="ghost" onclick="bkDownloadPart('parties',this)">⬇ Parties Excel</button>
+  <button class="ghost" onclick="bkDownloadPart('invoices',this)">⬇ Invoices Excel</button>
+  <button class="ghost" onclick="bkDownloadPart('staff',this)">⬇ Staff Excel</button>
+ </div></div>
+ <div class="card"><h3 style="margin-top:0">Records in Backup</h3>
+ <div class="scroll"><table><thead><tr><th>Sheet</th><th class="right">Records</th></tr></thead>
+ <tbody>${rows}</tbody>
+ <tfoot><tr class="tot"><td>Total</td><td class="right">${total===null?"…":total.toLocaleString("en-IN")}</td></tr></tfoot></table></div>
+ <p class="muted">Settings sheet-il ERP Settings-um Staff Settings-um key-value aayi varum. App Users list varum, pakshe password hashes varilla.</p></div>`;
+}
+
+/* ============================================================
    APP-USER BARRIER — second level User ID + Password after
    Supabase email login. Roles:
      Super Admin : full app, edit, user management
@@ -5107,7 +5315,7 @@ document.addEventListener("click",function(e){
  const b=e.target.closest?e.target.closest("button,a"):null;if(!b)return;
  if(b.closest("#auPwModal")||b.closest("#gateView")||b.closest("header")||b.closest("#drawer"))return;
  const oc=(b.getAttribute("onclick")||"").toLowerCase(),tx=(b.textContent||"").trim().toLowerCase();
- if(/print|pdf|share|mail|whatsapp|view|back|close|download sample|cancel/.test(oc+" "+tx))return;
+ if(/print|pdf|share|mail|whatsapp|view|back|close|download|cancel/.test(oc+" "+tx))return;
  if(/edit|delete|save|create|add|convert|apply import|new |\+/.test(oc+" "+tx)
     ||/^(save|delete|edit|create)/.test(oc)){
   e.preventDefault();e.stopPropagation();auAskSuperPassword();}
