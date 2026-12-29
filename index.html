@@ -203,6 +203,30 @@ table.tformat th.right{text-align:right}
 table.tformat td:nth-child(2){border-right:1.5px solid var(--green)}
 table.tformat tfoot td{font-weight:800;border-top:2px solid var(--green);background:#f0f5ee}
 .tformatTitle{color:var(--green);letter-spacing:.06em;text-transform:uppercase;font-size:12px;margin:18px 0 8px}
+/* Simple Tally format (P&L / Balance Sheet) — plain black & white like Tally print */
+.tallyDoc{background:#fff;color:#111;font-family:Arial,Helvetica,sans-serif}
+.tallyHead{text-align:center;margin:6px 0 22px}
+.tallyHead .co{font-size:21px;font-weight:800;letter-spacing:.02em}
+.tallyHead .addr{font-size:14.5px;line-height:1.45;margin-top:2px}
+.tallyHead .email{text-decoration:underline}
+.tallyHead .ttl{font-size:19px;font-weight:800;margin-top:14px}
+.tallyHead .per{font-size:14px;margin-top:2px}
+table.tally{width:100%;border-collapse:collapse;font-size:14px;color:#111;min-width:640px}
+table.tally th,table.tally td{border:0;padding:5px 8px;vertical-align:top;background:#fff}
+table.tally thead th{border-top:1px solid #333;border-bottom:1px solid #999;font-weight:700;text-align:left}
+table.tally thead th.spaced{letter-spacing:.35em}
+table.tally thead th.per{text-align:right;font-weight:400;font-size:13px}
+table.tally td.amt,table.tally th.amt{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+table.tally td.mid{border-left:1px solid #bbb}
+table.tally .b{font-weight:800}
+table.tally .it{font-style:italic}
+table.tally .ind{padding-left:26px}
+table.tally .ind2{padding-left:44px}
+table.tally tr.sub td.amt{border-top:1px solid #999;font-weight:800}
+table.tally tr.tot td{border-top:1px solid #333;border-bottom:1px solid #333;font-weight:800;padding:7px 8px}
+table.tally tr.tot td.lbl{letter-spacing:.35em}
+table.tally tr.gap td{padding:9px 8px}
+
 .shareBtns{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
 button.mailBtn{background:#fff;color:var(--green);border:1px solid #b9cbb6}button.mailBtn:hover{background:#eef3ec}
 button.waBtn{background:#128c4b;border-color:#128c4b;color:#fff}button.waBtn:hover{background:#0e7a3f}
@@ -4234,50 +4258,164 @@ function tFormatTable(leftTitle,leftRows,rightTitle,rightRows){
  <tfoot><tr><td>Total</td><td class="right">${money(lt)}</td>
  <td>Total</td><td class="right">${money(rt)}</td></tr></tfoot></table></div>`;
 }
+/* ---------- SIMPLE TALLY FORMAT: Profit & Loss A/c + Balance Sheet ----------
+   Plain black & white Tally print format (user reference photos):
+   centred company header, Particulars left/right, group heads bold,
+   sub-items italic/indented, group total in the outer column,
+   Indian number format with 2 decimals, negatives as (-)1,234.00.
+   Period = financial year (1-Apr) to end of the selected month. */
+function tallyAmt(n){
+ if(n==null||n==="")return"";
+ const v=r2(n);
+ return (v<0?"(-)":"")+Math.abs(v).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
+}
+function tallyDate(s){
+ if(!s)return"";
+ const d=new Date(s+"T00:00:00");if(isNaN(d))return s;
+ return d.getDate()+"-"+MONTHS[d.getMonth()].slice(0,3)+"-"+String(d.getFullYear()).slice(2);
+}
+function fyPeriod(y,m){
+ /* Financial year containing selected month: 1-Apr to selected month end */
+ const fyStartYear=m>=3?y:y-1;
+ return{from:fyStartYear+"-04-01",to:monthEndStr(y,m)};
+}
+function periodStats(from,to){
+ let s={salesTaxable:0,purchTaxable:0,expenses:0,income:0,expByCat:{}};
+ const inPer=d=>d&&d>=from&&d<=to;
+ invoices.forEach(inv=>{if(!inPer(inv.date))return;
+  if(inv.type==="sales")s.salesTaxable+=num(inv.taxable);
+  else s.purchTaxable+=num(inv.taxable)});
+ vouchers.forEach(v=>{if(!inPer(v.date))return;
+  if(v.type==="expense"){s.expenses+=num(v.amount);
+   const c=v.category||"Miscellaneous";s.expByCat[c]=(s.expByCat[c]||0)+num(v.amount)}
+  if(v.type==="income")s.income+=num(v.amount)});
+ journals.forEach(j=>{if(!inPer(j.date))return;
+  journalLines(j).forEach(l=>{
+   if(l.account_type==="expense"){const net=r2(l.debit-l.credit);
+    s.expenses+=net;const c=l.account_name||"Miscellaneous";
+    s.expByCat[c]=(s.expByCat[c]||0)+net}
+   if(l.account_type==="income")s.income+=r2(l.credit-l.debit)})});
+ const prev=new Date(from+"T00:00:00");prev.setDate(prev.getDate()-1);
+ const prevStr=prev.getFullYear()+"-"+String(prev.getMonth()+1).padStart(2,"0")+"-"+String(prev.getDate()).padStart(2,"0");
+ s.openingStockValue=stockValue(prevStr);
+ s.closingStockValue=stockValue(to);
+ /* Direct expenses (labour/wages/freight/transport/direct) sit in the
+    Trading section; everything else is Indirect. Net profit unchanged. */
+ s.directExp=0;s.indirectExpByCat={};
+ Object.entries(s.expByCat).forEach(([c,a])=>{
+  if(/direct|labou?r|wage|freight|transport|loading/i.test(c))s.directExp+=a;
+  else s.indirectExpByCat[c]=a});
+ s.directExp=r2(s.directExp);
+ s.indirectExpenses=r2(s.expenses-s.directExp);
+ s.gross=r2(s.salesTaxable+s.closingStockValue-s.openingStockValue-s.purchTaxable-s.directExp);
+ s.depreciation=r2(assets.reduce((t,a)=>t+assetAccumDep(a,to)-assetAccumDep(a,prevStr),0));
+ s.assetGain=0;s.assetLoss=0;
+ assets.forEach(a=>{if(inPer(a.disposal_date)
+   &&(a.status==="Sold"||a.status==="Scrapped")){
+   const gl=assetDisposalGainLoss(a);
+   if(gl>=0)s.assetGain=r2(s.assetGain+gl);else s.assetLoss=r2(s.assetLoss-gl)}});
+ s.netProfit=r2(s.gross+s.income+s.assetGain-s.indirectExpenses-s.depreciation-s.assetLoss);
+ return s;
+}
+function tallyShell(title,periodText,innerHtml,shareBody){
+ shareInfo={title:title+" — "+(settings.company_name||"DEPTO DESIGNS"),body:shareBody};
+ const addr=String(settings.address||"").split(",").map(x=>x.trim()).filter(Boolean);
+ const addrLines=addr.length>2?[addr.slice(0,2).join(", "),addr.slice(2).join(", ")]
+  :addr.length?[addr.join(", ")]:[];
+ return `<div class="card noPrint"><h3>${esc(title)}</h3>
+  <p class="muted">${esc(periodText)} · Simple Tally format. Print / Export as PDF, or send the same PDF by Mail / WhatsApp.</p>
+  ${shareBtnsHtml()}</div>
+ <div ${printAreaAttrs()} style="background:#fff;color:#111;font-family:Arial,Helvetica,sans-serif">
+  <div class="tallyHead">
+   <div class="co">${esc(settings.company_name||"DEPTO DESIGNS")}</div>
+   ${addrLines.map(l=>`<div class="addr">${esc(l)}</div>`).join("")}
+   ${settings.email?`<div class="addr">E-Mail : <span class="email">${esc(settings.email)}</span></div>`:""}
+   <div class="ttl">${esc(title)}</div>
+   <div class="per">${esc(periodText)}</div>
+  </div>
+  ${innerHtml}
+ </div>`;
+}
+/* Row: {l:label, i:inner amount, o:outer amount, b:bold, it:italic,
+   ind:indent level, cls:extra row class} — null amount = blank. */
+function tallyTable(leftHead,leftPer,leftRows,rightHead,rightPer,rightRows){
+ const n=Math.max(leftRows.length,rightRows.length);
+ const side=(r,mid)=>{
+  if(!r)return`<td class="${mid?"mid":""}"></td><td class="amt"></td><td class="amt"></td>`;
+  const cls=[r.b?"b":"",r.it?"it":"",r.ind===2?"ind2":r.ind?"ind":""].join(" ");
+  return`<td class="${mid?"mid ":""}${cls}">${esc(r.l||"")}</td>
+   <td class="amt ${r.b?"b":""}">${tallyAmt(r.i)}</td>
+   <td class="amt ${r.b?"b":""}">${tallyAmt(r.o)}</td>`};
+ let body="";
+ for(let k=0;k<n;k++){
+  const l=leftRows[k],r=rightRows[k];
+  const cls=(l&&l.cls)||(r&&r.cls)||"";
+  body+=`<tr class="${cls}">${side(l,false)}${side(r,true)}</tr>`;
+ }
+ return `<div class="scroll"><table class="tally">
+  <colgroup><col style="width:27%"><col style="width:12%"><col style="width:11%">
+  <col style="width:27%"><col style="width:12%"><col style="width:11%"></colgroup>
+  <thead><tr><th class="spaced">${esc(leftHead)}</th><th></th><th class="per">${esc(leftPer)}</th>
+  <th class="spaced" style="border-left:1px solid #bbb">${esc(rightHead)}</th><th></th><th class="per">${esc(rightPer)}</th></tr></thead>
+  <tbody>${body}</tbody></table></div>`;
+}
 function vPL(){
- const{y,m}=selYM(),st=monthStats(y,m);
- const expRows=Object.entries(st.expByCat).sort((a,b)=>b[1]-a[1])
-  .map(([c,a])=>[c,a]);
- /* Trading Account: Left = Opening Stock + Purchases + Gross Profit,
-    Right = Sales (service) + Closing Stock. Material cost =
-    Opening Stock + Purchases − Closing Stock. */
- const tradingLeft=[["Opening Stock",st.openingStockValue],["Purchases (ex-GST)",st.purchTaxable]];
- const tradingRight=[["Sales — Service (ex-GST)",st.salesTaxable],["Closing Stock",st.closingStockValue]];
- if(st.gross>=0)tradingLeft.push(["Gross Profit c/d",st.gross,true]);
- else tradingRight.push(["Gross Loss c/d",-st.gross,true]);
- /* Profit & Loss Account: Left = Expenses + Net Profit,
-    Right = Gross Profit + Other Income */
- const plLeft=[...expRows];
- if(st.depreciation)plLeft.push(["Depreciation",st.depreciation]);
- if(st.assetLoss)plLeft.push(["Loss on Sale / Scrap of Asset",st.assetLoss]);
- const plRight=[];
- if(st.gross>=0)plRight.push(["Gross Profit b/d",st.gross,true]);
- else plLeft.unshift(["Gross Loss b/d",-st.gross,true]);
- if(st.income)plRight.push(["Other Income",st.income]);
- if(st.assetGain)plRight.push(["Profit on Sale of Asset",st.assetGain]);
- if(st.netProfit>=0)plLeft.push(["Net Profit",st.netProfit,true]);
- else plRight.push(["Net Loss",-st.netProfit,true]);
- if(!plLeft.length)plLeft.push(["Expenses",0]);
- if(!plRight.length)plRight.push(["Income",0]);
- const inner=`<h4 class="tformatTitle">Trading Account</h4>`
-  +tFormatTable("Debit (Left Side)",tradingLeft,"Credit (Right Side)",tradingRight)
-  +`<h4 class="tformatTitle">Profit &amp; Loss Account</h4>`
-  +tFormatTable("Debit (Left Side)",plLeft,"Credit (Right Side)",plRight);
- return reportShell("Profit & Loss",monthLabelText(),inner+
-  `<p class="words"><span>Note:</span> Left &amp; Right side (T-format) method. Sales is <b>service</b> (ex-GST) and never reduces stock.
-  Purchases are <b>stock</b>: material cost = Opening Stock + Purchases − Closing Stock, so only material manually stocked out to projects hits profit.
-  Closing stock is the Inventory Report value and also sits in the Balance Sheet.
-  Depreciation for the month (SLM/WDV, pro-rata from put-to-use date) and any profit/loss on asset disposal are included above. GST is in the GST Report.</p>`,
-  "Profit & Loss — "+monthLabelText()+"\nSales Service (ex-GST): "+money(st.salesTaxable)+
-  "\nOpening Stock: "+money(st.openingStockValue)+"\nPurchases (ex-GST): "+money(st.purchTaxable)+
-  "\nClosing Stock: "+money(st.closingStockValue)+"\nMaterial Cost: "+money(st.materialCost)+
+ const{y,m}=selYM(),per=fyPeriod(y,m),st=periodStats(per.from,per.to);
+ const perText=tallyDate(per.from)+" to "+tallyDate(per.to);
+ const tradingTotal=r2(Math.max(
+  st.openingStockValue+st.purchTaxable+st.directExp+(st.gross>0?st.gross:0),
+  st.salesTaxable+st.closingStockValue+(st.gross<0?-st.gross:0)));
+ const left=[{l:"Opening Stock",o:st.openingStockValue},
+  {l:"Purchase Accounts",o:st.purchTaxable,b:1},
+  {l:"Direct Expenses",o:st.directExp,b:1}];
+ const right=[{l:"Sales Accounts",o:st.salesTaxable,b:1},
+  {l:"Closing Stock",o:st.closingStockValue,it:1}];
+ if(st.gross>=0)left.push({l:"Gross Profit c/o",o:st.gross});
+ else right.push({l:"Gross Loss c/o",o:-st.gross});
+ while(left.length<4)left.push({l:""});
+ while(right.length<4)right.push({l:""});
+ left.push({l:"",o:tradingTotal,cls:"sub"});
+ right.push({l:"",o:tradingTotal,cls:"sub"});
+ left.push({l:"",cls:"gap"});right.push({l:"",cls:"gap"});
+ /* Indirect section */
+ const indRows=Object.entries(st.indirectExpByCat).sort((a,b)=>b[1]-a[1])
+  .map(([c,a])=>({l:c,i:a,it:1,ind:1}));
+ if(st.depreciation)indRows.push({l:"Depreciation",i:st.depreciation,it:1,ind:1});
+ if(st.assetLoss)indRows.push({l:"Loss on Sale / Scrap of Asset",i:st.assetLoss,it:1,ind:1});
+ const indirectTotal=r2(st.indirectExpenses+st.depreciation+st.assetLoss);
+ const left2=[{l:"Indirect Expenses",o:indirectTotal,b:1},...indRows];
+ const right2=[];
+ if(st.gross>=0)right2.push({l:"Gross Profit b/f",o:st.gross});
+ else left2.splice(1,0,{l:"Gross Loss b/f",i:-st.gross,it:1,ind:1});
+ const incRows=[];
+ if(st.income)incRows.push({l:"Other Income",i:st.income,it:1,ind:1});
+ if(st.assetGain)incRows.push({l:"Profit on Sale of Asset",i:st.assetGain,it:1,ind:1});
+ right2.push({l:"Indirect Incomes",o:r2(st.income+st.assetGain),b:1},...incRows);
+ const plTotal=r2(indirectTotal+(st.gross<0?-st.gross:0)+(st.netProfit>0?st.netProfit:0));
+ while(left2.length<right2.length)left2.push({l:""});
+ while(right2.length<left2.length)right2.push({l:""});
+ if(st.netProfit>=0){left2.push({l:"Nett Profit",o:st.netProfit});right2.push({l:""})}
+ else{right2.push({l:"Nett Loss",o:-st.netProfit});left2.push({l:""})}
+ left2.push({l:"Total",o:plTotal,cls:"tot"});
+ right2.push({l:"Total",o:plTotal,cls:"tot"});
+ const inner=tallyTable("Particulars",perText,[...left,...left2],
+  "Particulars",perText,[...right,...right2]);
+ return tallyShell("Profit & Loss A/c",perText,inner,
+  "Profit & Loss A/c — "+perText+
+  "\nOpening Stock: "+money(st.openingStockValue)+
+  "\nPurchase Accounts: "+money(st.purchTaxable)+
+  "\nDirect Expenses: "+money(st.directExp)+
+  "\nSales Accounts: "+money(st.salesTaxable)+
+  "\nClosing Stock: "+money(st.closingStockValue)+
   "\nGross Profit: "+money(st.gross)+
-  "\nExpenses: "+money(st.expenses)+"\nDepreciation: "+money(st.depreciation)+
-  "\nOther Income: "+money(st.income)+
-  "\nNet Profit: "+money(st.netProfit));
+  "\nIndirect Expenses: "+money(indirectTotal)+
+  "\nIndirect Incomes: "+money(r2(st.income+st.assetGain))+
+  "\nNett Profit: "+money(st.netProfit));
 }
 function vBS(){
- const{y,m}=selYM(),upto=monthEndStr(y,m),rp=receivablePayable(upto);
+ const{y,m}=selYM(),per=fyPeriod(y,m),upto=per.to,rp=receivablePayable(upto);
+ const perText=tallyDate(per.from)+" to "+tallyDate(per.to);
+ const asAt="as at "+tallyDate(upto);
  const cash=accountBalance("cash",upto),bank=accountBalance("bank",upto),stock=stockValue(upto);
  let gstOut=0,gstIn=0;
  invoices.forEach(inv=>{if(inv.date>upto)return;
@@ -4288,34 +4426,65 @@ function vBS(){
   journalLines(j).forEach(l=>{if(l.account_type==="gst")gstJournal+=l.credit-l.debit})});
  const gstNet=r2(gstOut-gstIn+gstJournal);
  const gstPayable=Math.max(0,gstNet),gstCredit=Math.max(0,-gstNet);
- const fa=fixedAssetsSummary(upto);
- const assets=r2(cash+bank+rp.rec+rp.suppAdv+stock+gstCredit+fa.nbv);
- const liab=r2(rp.pay+rp.custAdv+gstPayable);
- const capital=r2(assets-liab);
- const leftRows=[["Capital + Retained Profit (balancing figure)",capital,true],
-  ["Creditors — Payable to Suppliers",rp.pay],
-  ["Advance from Customers",rp.custAdv]];
- if(gstPayable)leftRows.push(["GST Payable",gstPayable]);
- const rightRows=[["Cash in Hand",cash],["Bank Balance",bank],
-  ["Debtors — Receivable from Customers",rp.rec],
-  ["Advance to Suppliers",rp.suppAdv],
-  ["Closing Stock — Inventory (at avg purchase rate)",stock],
-  ["Fixed Assets — Gross Cost",fa.gross],
-  ["Less: Accumulated Depreciation",-fa.accum]];
- if(gstCredit)rightRows.push(["GST Input Credit Receivable",gstCredit]);
- const inner=tFormatTable("Liabilities (Left Side)",leftRows,"Assets (Right Side)",rightRows);
- return reportShell("Balance Sheet","As on "+fmtDate(upto),inner+
-  `<p class="words"><span>Note:</span> Left &amp; Right side (T-format) method — Liabilities on the left, Assets on the right, both totals equal.
-  Summary balance sheet. Fixed Assets are shown at Net Book Value (Gross Cost − Accumulated Depreciation = ${money(fa.nbv)}).
-  “Capital + Retained Profit” is the balancing figure (Assets − Liabilities), since opening capital and loans are not entered separately.
-  Closing Stock = Inventory Report closing value (opening + purchases − manual stock out, at average purchase rate); sales is service and never reduces stock.</p>`,
-  "Balance Sheet — as on "+fmtDate(upto)+"\nClosing Stock (Inventory): "+money(stock)+
-  "\nFixed Assets NBV: "+money(fa.nbv)+" (Cost "+money(fa.gross)+" − Depreciation "+money(fa.accum)+")"+
-  "\nTotal Assets: "+money(assets)+
-  "\nTotal Liabilities & Capital: "+money(r2(liab+capital))+
-  "\nPayable to Suppliers: "+money(rp.pay)+
-  (gstPayable?"\nGST Payable: "+money(gstPayable):"")+
-  "\nCapital + Retained Profit: "+money(capital));
+ /* Fixed Assets NBV by category, Tally names */
+ const CAT_NAME={"Plant & Machinery":"Factory Machines",
+  "Office Equipment":"Office Equipments","Vehicle":"Vehicles",
+  "Furniture & Fixtures":"Furniture & Fixtures"};
+ const faByCat={};
+ assets.forEach(a=>{
+  if(a.purchase_date&&a.purchase_date>upto)return;
+  if(a.disposal_date&&(a.status==="Sold"||a.status==="Scrapped")&&upto>=a.disposal_date)return;
+  const c=CAT_NAME[a.category]||a.category||"Other";
+  faByCat[c]=r2((faByCat[c]||0)+assetNBV(a,upto))});
+ const faTotal=r2(Object.values(faByCat).reduce((t,v)=>t+v,0));
+ const currentAssets=r2(stock+rp.rec+cash+bank+rp.suppAdv+gstCredit);
+ const totalAssets=r2(faTotal+currentAssets);
+ const currentLiab=r2(gstPayable+rp.pay+rp.custAdv);
+ const plCurrent=periodStats(per.from,per.to).netProfit;
+ /* Opening capital/loans are not entered separately, so the balancing
+    figure is shown exactly as Tally does: Difference in opening balances. */
+ const difference=r2(totalAssets-currentLiab-plCurrent);
+ const left=[{l:"Capital Account",b:1},{l:"",cls:"gap"},
+  {l:"Loans (Liability)",b:1},{l:"",cls:"gap"},
+  {l:"Current Liabilities",o:currentLiab,b:1},
+  {l:"Duties & Taxes",i:gstPayable||null,ind:1},
+  {l:"Sundry Creditors",i:rp.pay,ind:1}];
+ if(rp.custAdv)left.push({l:"Advance from Customers",i:rp.custAdv,ind:1});
+ left.push({l:"",cls:"gap"},{l:"Suspense A/c",b:1},{l:"",cls:"gap"},
+  {l:"Profit & Loss A/c",o:plCurrent,b:1},
+  {l:"Opening Balance",it:1,ind:1},
+  {l:"Current Period",i:plCurrent,it:1,ind:1},
+  {l:"",cls:"gap"},
+  {l:"Difference in opening balances",o:difference});
+ const right=[{l:"Fixed Assets",o:faTotal,b:1},
+  ...Object.entries(faByCat).sort((a,b)=>b[1]-a[1])
+    .map(([c,v])=>({l:c,i:v,ind:1})),
+  {l:"",cls:"gap"},
+  {l:"Current Assets",o:currentAssets,b:1},
+  {l:"Closing Stock",i:stock,it:1,ind:1},
+  {l:"Sundry Debtors",i:rp.rec,ind:1},
+  {l:"Cash-in-Hand",i:cash,ind:1},
+  {l:"Bank Accounts",i:bank,ind:1}];
+ if(rp.suppAdv)right.push({l:"Advance to Suppliers",i:rp.suppAdv,ind:1});
+ if(gstCredit)right.push({l:"GST Input Credit",i:gstCredit,ind:1});
+ while(left.length<right.length)left.push({l:""});
+ while(right.length<left.length)right.push({l:""});
+ left.push({l:"Total",o:totalAssets,cls:"tot"});
+ right.push({l:"Total",o:totalAssets,cls:"tot"});
+ const inner=tallyTable("Liabilities",asAt,left,"Assets",asAt,right);
+ return tallyShell("Balance Sheet",perText,inner,
+  "Balance Sheet — "+asAt+
+  "\nFixed Assets: "+money(faTotal)+
+  "\nCurrent Assets: "+money(currentAssets)+
+  "\nClosing Stock: "+money(stock)+
+  "\nSundry Debtors: "+money(rp.rec)+
+  "\nCash-in-Hand: "+money(cash)+"\nBank Accounts: "+money(bank)+
+  "\nCurrent Liabilities: "+money(currentLiab)+
+  "\nSundry Creditors: "+money(rp.pay)+
+  (gstPayable?"\nDuties & Taxes (GST Payable): "+money(gstPayable):"")+
+  "\nProfit & Loss A/c (Current Period): "+money(plCurrent)+
+  "\nDifference in opening balances: "+money(difference)+
+  "\nTotal: "+money(totalAssets));
 }
 function vStatement(){
  if(!parties.length)return emptyState("No parties yet","Add a customer or supplier first.",
