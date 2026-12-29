@@ -90,9 +90,11 @@ input[type=range]{padding:0;accent-color:var(--green)}
 .emptyState{text-align:center;padding:44px 24px}.emptyTitle{font-size:18px;font-weight:700;color:var(--green);margin-bottom:6px}.emptyState p{margin:0}
 .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
 .toolbar .search{flex:1 1 220px}.toolbar button{flex:0 0 auto}
-.monthCard{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:end;padding:18px 24px}
-.monthCard label{margin-top:0}.monthCard select{min-width:150px}
-#monthLabel{padding-bottom:12px;font-weight:600;color:var(--green)}
+.monthBar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:end;padding:12px 16px;margin-bottom:14px}
+.monthBar label{margin-top:0;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.monthBar select{min-width:140px;padding:8px 10px}
+.monthBar .checkLine{padding-bottom:8px}
+.monthShowing{padding-bottom:9px;font-weight:600;color:var(--green);font-size:14px}
 .checkLine{display:flex;align-items:center;gap:8px;font-size:14px;padding-bottom:12px}
 .checkLine input{width:auto}
 /* dashboard */
@@ -281,8 +283,8 @@ input[readonly]{background:#eef3ec;color:var(--muted);font-weight:700;cursor:not
  input,select,textarea,button{font-size:16px;padding:11px 12px}
  button.small{font-size:13.5px;padding:8px 12px;min-height:38px}
  .grid{grid-template-columns:1fr;gap:10px}
- .monthCard{padding:16px;gap:10px}.monthCard>div{flex:1 1 130px}.monthCard select{width:100%;min-width:0}
- #monthLabel{flex:1 1 100%;padding-bottom:0}
+ .monthBar{padding:12px;gap:8px}.monthBar>div{flex:1 1 120px}.monthBar select{width:100%;min-width:0}
+ .monthShowing{flex:1 1 100%;padding-bottom:0}
  .card .scroll{margin:0 -16px;padding:0 16px}.scroll table{min-width:600px}
  th,td{padding:9px 7px;font-size:13.5px}
  .loginWrap{margin-top:8px}.loginCard{padding:20px 20px 26px}.authBtns{flex-direction:column}
@@ -294,7 +296,7 @@ input[readonly]{background:#eef3ec;color:var(--muted);font-weight:700;cursor:not
 }
 @media print{
  body{background:#fff}body *{visibility:hidden}
- header,#drawer,#menuOverlay,.sectionBar,.monthCard,.shareBtns,.shareNote,.noPrint{display:none!important}
+ header,#drawer,#menuOverlay,.sectionBar,.monthBar,.shareBtns,.shareNote,.noPrint{display:none!important}
  body.printing #printArea,body.printing #printArea *{visibility:visible}
  body.printing.hidePhotos #printArea .docPhotosSection{display:none!important}
  body.printing #printArea .docPhotosSection{height:271mm;max-height:271mm;aspect-ratio:auto;margin:0;border:0;border-radius:0;box-shadow:none;padding:0;overflow:hidden}
@@ -432,10 +434,11 @@ body{line-height:1.45}
 button{min-height:42px}
 button:active{transform:translateY(1px)}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--green3);outline-offset:2px}
-.monthCard{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:end;padding:18px 24px}
-.monthCard label{margin-top:0}
-.monthCard select{min-width:150px}
-#monthLabel{padding-bottom:12px;font-weight:600;color:var(--green)}
+.monthBar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:end;padding:12px 16px;margin-bottom:14px}
+.monthBar label{margin-top:0;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.monthBar select{min-width:140px;padding:8px 10px}
+.monthBar .checkLine{padding-bottom:8px}
+.monthShowing{padding-bottom:9px;font-weight:600;color:var(--green);font-size:14px}
 .authBtns{display:flex;gap:10px;margin-top:22px}
 .authBtns button{flex:1}
 .actionCard{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
@@ -473,10 +476,10 @@ td.A:hover{background:#ff0000!important}
  button.small{font-size:13.5px;padding:8px 12px;min-height:38px}
  .grid{grid-template-columns:1fr;gap:4px}
  .grid label{margin-top:12px}
- .monthCard{padding:16px;gap:10px}
- .monthCard>div{flex:1 1 130px}
- .monthCard select{width:100%;min-width:0}
- #monthLabel{flex:1 1 100%;padding-bottom:0}
+ .monthBar{padding:12px;gap:8px}
+ .monthBar>div{flex:1 1 120px}
+ .monthBar select{width:100%;min-width:0}
+ .monthShowing{flex:1 1 100%;padding-bottom:0}
  #menuBtn{padding:9px 14px 9px 12px;font-size:14.5px}
  #sectionName{display:none}
  .brand>div:last-child{display:none}
@@ -744,11 +747,6 @@ body.viewerOnly #tabContent input:disabled,body.viewerOnly #tabContent select:di
 
 <main id="appView" class="hidden">
 <div id="auBanner" class="hidden"></div>
-<div class="card monthCard" id="monthCard">
-<div><label>Month</label><select id="selMonth"></select></div>
-<div><label>Year</label><select id="selYear"></select></div>
-<label class="checkLine" id="allMonthsWrap"><input type="checkbox" id="allMonths"> All months (lists)</label>
-<div class="muted" id="monthLabel"></div></div>
 <div class="sectionBar"><h2 id="sectionTitle">Dashboard</h2><span class="hint">Use the Menu to switch sections</span></div>
 <section id="tabContent"></section>
 </main>
@@ -795,6 +793,9 @@ let navStack=[],ledgerDetailKind="capital",recPayFilter="",expenseCatFilter="",
  listPeriod=null,assetCatFilter="";
 let docForm=null;           // quotation / sales order being created/edited/viewed
 let tab="dashboard",shareInfo={title:"DEPTO ERP",body:""};
+/* Shared Month/Year state — selector is rendered inside each section
+   (standard type), changing it anywhere reflects everywhere. */
+let curMonth=new Date().getMonth(),curYear=new Date().getFullYear(),curAllMonths=false;
 let invForm=null;           // invoice being created/edited
 let editPartyId="",editItemId="",editVoucherId="",voucherType="receipt",stmtPartyId="";
 let auUsers=[],auCurrent=null,auError="",auEditId="",auBypass=false,auEditUnlocked=false;
@@ -823,7 +824,7 @@ function msg(t,ok){const m=$("msg");m.textContent=t;m.className="msg "+(ok?"ok":
 function todayStr(){const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
 function fmtDate(s){if(!s)return"—";const d=new Date(s+"T00:00:00");return isNaN(d)?s:d.toLocaleDateString("en-IN",{day:"2-digit",month:"short",year:"numeric"})}
 const MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
-function selYM(){return{y:+$("selYear").value,m:+$("selMonth").value}}
+function selYM(){return{y:curYear,m:curMonth}}
 function monthKeyOf(y,m){return y+"-"+String(m+1).padStart(2,"0")}
 function inSelMonth(dateStr){const{y,m}=selYM();return (dateStr||"").startsWith(monthKeyOf(y,m))}
 function monthEndStr(y,m){return monthKeyOf(y,m)+"-"+String(new Date(y,m+1,0).getDate()).padStart(2,"0")}
@@ -866,11 +867,6 @@ TITLES.invoiceView="Invoice";TITLES.voucherForm="Voucher";
 TITLES.quotationView="Quotation";TITLES.salesOrderView="Sales Order";TITLES.journalView="Journal Entry";TITLES.assetView="Asset Details";
 TITLES.ledgerDetail="Account Detail";
 (function init(){
- $("selMonth").innerHTML=MONTHS.map((m,i)=>`<option value="${i}">${m}</option>`).join("");
- const y=new Date().getFullYear();let ys="";for(let i=y-3;i<=y+5;i++)ys+=`<option>${i}</option>`;
- $("selYear").innerHTML=ys;$("selMonth").value=new Date().getMonth();$("selYear").value=y;
- $("selMonth").onchange=$("selYear").onchange=async()=>{await stLoadMonth(false);render()};
- $("allMonths").onchange=()=>render();
  buildMenu();
  document.addEventListener("keydown",e=>{if(e.key==="Escape")closeMenu()});
 })();
@@ -896,8 +892,8 @@ function go(t){
    the current view (tab + month/year + filters + scroll) on navStack.
    The detail screen shows "← Back to <report>" and returns exactly.
    Module permissions are respected: no permission = message, no break. */
-function navSnapshot(){return{tab,month:$("selMonth").value,year:$("selYear").value,
- allMonths:$("allMonths").checked,voucherType,recPayFilter,expenseCatFilter,
+function navSnapshot(){return{tab,month:curMonth,year:curYear,
+ allMonths:curAllMonths,voucherType,recPayFilter,expenseCatFilter,
  listPeriod:listPeriod?{...listPeriod}:null,assetCatFilter,ledgerDetailKind,
  stmtPartyId,scrollY:window.scrollY||0}}
 function drillTo(target,opts){
@@ -923,15 +919,17 @@ function drillRow(el){
  drillTo(el.dataset.tab,{kind:el.dataset.kind||"",filter:el.dataset.filter||"",
   cat:el.dataset.cat||"",assetCat:el.dataset.assetcat||"",
   period:el.dataset.period||""})}
-function navBack(){
+async function navBack(){
  const e=navStack.pop();if(!e)return;
- tab=e.tab;$("selMonth").value=e.month;$("selYear").value=e.year;
- $("allMonths").checked=!!e.allMonths;voucherType=e.voucherType||voucherType;
+ const monthChanged=curMonth!==+e.month||curYear!==+e.year;
+ tab=e.tab;curMonth=+e.month;curYear=+e.year;
+ curAllMonths=!!e.allMonths;voucherType=e.voucherType||voucherType;
  recPayFilter=e.recPayFilter||"";expenseCatFilter=e.expenseCatFilter||"";
  listPeriod=e.listPeriod||null;assetCatFilter=e.assetCatFilter||"";
  ledgerDetailKind=e.ledgerDetailKind||ledgerDetailKind;
  stmtPartyId=e.stmtPartyId||stmtPartyId;
- closeMenu();render();window.scrollTo(0,e.scrollY||0)}
+ closeMenu();if(monthChanged)await stLoadMonth(false);
+ render();window.scrollTo(0,e.scrollY||0)}
 function backBarHtml(){
  if(!navStack.length)return"";
  const prev=navStack[navStack.length-1];
@@ -943,16 +941,27 @@ function clearDrillFilters(){recPayFilter="";expenseCatFilter="";listPeriod=null
 function filterChipHtml(label){
  return `<div class="filterChip noPrint"><span>${esc(label)}</span>
   <button class="ghost" onclick="clearDrillFilters()">✕ Clear filter</button></div>`}
-const MONTH_TABS=["stStaff","stAttendance","stOvertime","stAdvances","stSalary","stTotalPayable","stPayslip","stMonthlyReport","stAttendanceReport","stStaffList","stImport","stSettings","dashboard","sales","purchase","stockOut","quotations","salesOrders","receipts","payments","expenses","journals","cashbook","bankbook","pl","bs","projectProfit","inventory","depreciation","statement","recpay","gst","daybook","ledgerDetail"];
+const MONTH_TABS=["stStaff","stAttendance","stOvertime","stAdvances","stSalary","stTotalPayable","stPayslip","stMonthlyReport","stAttendanceReport","stStaffList","stImport","stSettings","dashboard","sales","purchase","stockOut","quotations","salesOrders","receipts","payments","expenses","journals","cashbook","bankbook","pl","bs","projectProfit","inventory","depreciation","statement","recpay","gst","daybook","ledgerDetail","assets","workProgress"];
 const LIST_TABS=["sales","purchase","stockOut","quotations","salesOrders","receipts","payments","expenses","journals","projectProfit"];
+/* Standard Month/Year selector shown at the top of each section that
+   uses month/year (not a global bar, not on forms/view/print pages). */
+function monthBarHtml(){
+ const yNow=new Date().getFullYear();let ys="";
+ for(let i=Math.min(yNow,curYear)-3;i<=Math.max(yNow,curYear)+5;i++)
+  ys+=`<option value="${i}" ${i===curYear?"selected":""}>${i}</option>`;
+ return `<div class="card monthBar noPrint">
+ <div><label for="selMonth">Month</label><select id="selMonth" onchange="setSelMonth(this.value)">${MONTHS.map((m,i)=>`<option value="${i}" ${i===curMonth?"selected":""}>${m}</option>`).join("")}</select></div>
+ <div><label for="selYear">Year</label><select id="selYear" onchange="setSelYear(this.value)">${ys}</select></div>
+ ${LIST_TABS.includes(tab)?`<label class="checkLine"><input type="checkbox" id="allMonths" ${curAllMonths?"checked":""} onchange="setAllMonths(this.checked)"> All months (lists)</label>`:""}
+ <div class="monthShowing">Showing: ${esc(monthLabelText())}${curAllMonths&&LIST_TABS.includes(tab)?" · lists show all months":""}</div></div>`}
+async function setSelMonth(v){curMonth=+v;await stLoadMonth(false);render()}
+async function setSelYear(v){curYear=+v;await stLoadMonth(false);render()}
+function setAllMonths(v){curAllMonths=!!v;render()}
 function render(){
  buildMenu();
  document.querySelectorAll(".menuItem").forEach(b=>b.classList.toggle("active",b.dataset.t===tab));
  $("sectionTitle").textContent=TITLES[tab]||"DEPTO ERP";
  $("sectionName").textContent=TITLES[tab]||"DEPTO ERP";
- $("monthCard").classList.toggle("hidden",!MONTH_TABS.includes(tab));
- $("allMonthsWrap").style.display=LIST_TABS.includes(tab)?"":"none";
- $("monthLabel").textContent="Showing: "+monthLabelText()+($("allMonths").checked&&LIST_TABS.includes(tab)?" · lists show all months":"");
  const V={dashboard:vDashboard,sales:()=>vInvoiceList("sales"),purchase:()=>vInvoiceList("purchase"),
   newSales:vInvoiceForm,newPurchase:vInvoiceForm,invoiceView:vInvoiceView,
   workProgress:vWorkProgress,quotations:()=>vDocList("quotation"),newQuotation:()=>vDocForm("quotation"),quotationView:()=>vDocView("quotation"),
@@ -970,7 +979,7 @@ function render(){
  const _sx=window.scrollX,_sy=window.scrollY,_ae=document.activeElement,_fid=_ae&&_ae.id?_ae.id:null;
  $("tabContent").innerHTML=!auCanTab(tab)
   ?emptyState("Module locked","Ee module ningalkku open cheyyan permission illa. Super Admin User Management-il ee module ON cheythaal mathram open aavum.")
-  :backBarHtml()+(V[tab]||vDashboard)();
+  :backBarHtml()+(MONTH_TABS.includes(tab)?monthBarHtml():"")+(V[tab]||vDashboard)();
  stInitGridScrolls();auApplyRestrictions();
  if(_sx||_sy)window.scrollTo(_sx,_sy);
  if(_fid){const el=$(_fid);if(el&&el!==document.body){try{el.focus({preventScroll:true})}catch(e){}}}
@@ -982,14 +991,14 @@ function render(){
    overtime, advances, adjustments, payments, settings), so data
    entered in the standalone staff app shows here unchanged.
    All staff state/functions are st-prefixed to avoid collisions
-   with ERP globals. ERP month selector drives the staff month.
+   with ERP globals. Section Month/Year selector drives the staff month.
    ============================================================ */
 let stStaffData=[],stAttData={},stOtData={},stAdvances=[],stAdjData={},stPayData={};
 let stSettingsData={company_name:"DEPTO DESIGNS",working_days:26,hours_per_day:8,ot_multiplier:1.5};
 let stPayslipStaffId="",stStaffError="";
-function stMonthKey(){return $("selYear").value+"-"+String(+$("selMonth").value+1).padStart(2,"0")}
-function stDaysInMonth(){return new Date(+$("selYear").value,+$("selMonth").value+1,0).getDate()}
-function stDayName(d){return ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][new Date(+$("selYear").value,+$("selMonth").value,d).getDay()]}
+function stMonthKey(){return curYear+"-"+String(curMonth+1).padStart(2,"0")}
+function stDaysInMonth(){return new Date(curYear,curMonth+1,0).getDate()}
+function stDayName(d){return ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][new Date(curYear,curMonth,d).getDay()]}
 
 async function stLoadAll(){await stLoadStaffData(true)}
 async function stLoadStaffData(shouldRender){
@@ -1220,7 +1229,7 @@ function stWords(n){n=Math.round(Math.abs(n));if(!n)return "Zero";
 function stVPayslip(){if(!stStaffData.length)return stNeedStaff();
  if(!stStaffData.find(s=>s.id===stPayslipStaffId))stPayslipStaffId=stStaffData[0].id;
  const s=stStaffData.find(x=>x.id===stPayslipStaffId),c=stCalc(s),p=stPayData[s.id]||{status:"Pending"};
- const mn=$("selMonth").selectedOptions[0].text+" "+$("selYear").value;
+ const mn=monthLabelText();
  return `<div class="card actionCard"><label>Select staff</label>
  <select onchange="stPayslipStaffId=this.value;render()">${stStaffData.map(x=>`<option value="${x.id}" ${x.id===s.id?"selected":""}>${esc(x.name)}</option>`).join("")}</select>
  ${stShareBtns('payslip','print-stpayslip','Print / Export PDF (A4)')}</div>
@@ -1272,7 +1281,7 @@ function stVPayslip(){if(!stStaffData.length)return stNeedStaff();
 
 
 /* ---------- Share reports: Mail / WhatsApp ---------- */
-function stMonthName(){return $("selMonth").selectedOptions[0].text+" "+$("selYear").value}
+function stMonthName(){return monthLabelText()}
 function stShareBtns(kind,printCls,printLabel){
  return `<div class="shareBtns">
  <button onclick="stPrintArea('${printCls}')">🖨 ${printLabel}</button>
@@ -1441,7 +1450,7 @@ function stPrintArea(cls){document.body.classList.remove("print-stpayslip","prin
  document.body.classList.add(cls);window.print();
  setTimeout(()=>document.body.classList.remove(cls),500)}
 function stVReport(){if(!stStaffData.length)return stNeedStaff();
- const mn=$("selMonth").selectedOptions[0].text+" "+$("selYear").value;
+ const mn=monthLabelText();
  let T={paid:0,otHrs:0,earned:0,otAmt:0,bonus:0,adv:0,ded:0,net:0};
  const rows=stStaffData.map((s,i)=>{const c=stCalc(s),p=stPayData[s.id]||{status:"Pending"};
   T.paid+=c.paid;T.otHrs+=c.otHrs;T.earned+=c.earned;T.otAmt+=c.otAmt;T.bonus+=c.bonus;
@@ -1475,7 +1484,7 @@ function stVReport(){if(!stStaffData.length)return stNeedStaff();
 
 /* Monthly Attendance Report */
 function stVAttReport(){if(!stStaffData.length)return stNeedStaff();
- const mn=$("selMonth").selectedOptions[0].text+" "+$("selYear").value,D=stDaysInMonth();
+ const mn=monthLabelText(),D=stDaysInMonth();
  let head='<th class="staffCell">Staff</th>';
  for(let d=1;d<=D;d++)head+=`<th class="dayHead">${d}<span>${stDayName(d)}</span></th>`;
  head+='<th title="Present">P</th><th title="Half day">H</th><th title="Paid Leave">L</th><th title="Absent">A</th><th title="Weekly Off">WO</th><th>Paid Days</th>';
@@ -1536,7 +1545,7 @@ function stVStaffList(){if(!stStaffData.length)return stNeedStaff();
 
 /* ---------- Bulk Excel Import (optional, month-wise) ---------- */
 let stImpData=null;
-function stVImport(){const mn=$("selMonth").selectedOptions[0].text+" "+$("selYear").value;
+function stVImport(){const mn=monthLabelText();
  return `<div class="card"><h3 style="margin-top:0">Bulk Import from Excel <span class="muted" style="font-size:12px;font-weight:600">(OPTIONAL)</span></h3>
  <p class="muted">Missed many days of entries? Fill the sample Excel file and import everything together for
  <b>${mn}</b>. Change Month / Year above to import into a different month. Existing entries for the same
@@ -1549,7 +1558,7 @@ function stVImport(){const mn=$("selMonth").selectedOptions[0].text+" "+$("selYe
  <div id="impResult" style="margin-top:14px"></div></div>`}
 
 function stDownloadSample(){if(!window.XLSX)return msg("Excel library still loading — try again in a moment.");
- const mn=$("selMonth").selectedOptions[0].text+" "+$("selYear").value,D=stDaysInMonth();
+ const mn=monthLabelText(),D=stDaysInMonth();
  const wb=XLSX.utils.book_new();
  const days=Array.from({length:31},(_,i)=>i+1);
  const add=(name,rows,widths)=>{const ws=XLSX.utils.aoa_to_sheet(rows);
@@ -1660,7 +1669,7 @@ async function stPreviewImport(input){const file=input.files&&input.files[0];stI
   const total=data.stStaffData.length+data.stAttData.length+data.stOtData.length+data.adv.length+data.stAdjData.length;
   if(!total){box.innerHTML='<div class="impWarn">No importable data found. Please use the Sample Excel format (sheet names: Staff, Attendance, Overtime, Advances, Bonus &amp; Deduction).</div>';return}
   stImpData=data;
-  const mn=$("selMonth").selectedOptions[0].text+" "+$("selYear").value;
+  const mn=monthLabelText();
   box.innerHTML=`<h4>Preview — ${esc(file.name)} → ${mn}</h4>
    <div class="impStats">
    <div class="impStat"><b>${data.stStaffData.length}</b><span>Staff (${data.newStaff} new, ${data.matchedStaff} existing)</span></div>
@@ -2449,7 +2458,7 @@ function projectFieldHtml(id,value){
   <input id="${id}" list="projectList" value="${esc(value||"")}" placeholder="Project name, e.g. Ravoof Sullia — Home Interior"></div>${projectDatalistHtml()}`;
 }
 function projectProfitRows(forceAll){
- const all=forceAll||($("allMonths")&&$("allMonths").checked);
+ const all=forceAll||curAllMonths;
  const inPeriod=d=>all||inSelMonth(d);
  const map={};
  const rowFor=name=>{
@@ -2607,7 +2616,7 @@ function editWorkProject(key){
 function openProjectProfit(name){
  if(!auCan("reports"))return msg("Project Profit report Reports module-il aanu. Super Admin Reports module ON cheythaal open aavum.");
  projProfitProject=decodeURIComponent(name);
- const am=$("allMonths");if(am)am.checked=true;
+ curAllMonths=true;
  go("projectProfit");
 }
 function projectStatusPill(r){
@@ -2790,7 +2799,7 @@ function vInvoiceList(type){
  const isSales=type==="sales";
  let list=invoices.filter(i=>i.type===type);
  if(listPeriod)list=list.filter(i=>i.date>=listPeriod.from&&i.date<=listPeriod.to);
- else if(!$("allMonths").checked)list=list.filter(i=>inSelMonth(i.date));
+ else if(!curAllMonths)list=list.filter(i=>inSelMonth(i.date));
  list=[...list].sort((a,b)=>(b.date||"").localeCompare(a.date||""));
  const tot=list.reduce((t,i)=>t+num(i.total),0),paid=list.reduce((t,i)=>t+num(i.paid_amount),0);
  return (listPeriod?filterChipHtml((isSales?"Sales Accounts":"Purchase Accounts")+" detail — "+listPeriod.label):"")
@@ -2811,8 +2820,8 @@ function vInvoiceList(type){
     <button class="small danger" onclick="deleteInvoice('${i.id}')">Delete</button></td></tr>`).join("")}</tbody>
    <tfoot><tr class="tot"><td colspan="${isSales?5:6}">Total (${list.length})</td><td class="right">${money(tot)}</td>
    <td class="right">${money(paid)}</td><td class="right">${money(tot-paid)}</td><td colspan="2"></td></tr></tfoot></table></div>`
-  :`<div class="emptyState"><div class="emptyTitle">No ${isSales?"sales invoices":"purchase bills"} ${$("allMonths").checked?"yet":"in "+monthLabelText()}</div>
-    <p class="muted">Create one with the button above${$("allMonths").checked?"":" or tick “All months”"}.</p></div>`}
+  :`<div class="emptyState"><div class="emptyTitle">No ${isSales?"sales invoices":"purchase bills"} ${curAllMonths?"yet":"in "+monthLabelText()}</div>
+    <p class="muted">Create one with the button above${curAllMonths?"":" or tick “All months”"}.</p></div>`}
  </div>`;
 }
 async function deleteInvoice(id){if(!auRequireEdit())return;const inv=invById(id);
@@ -3551,7 +3560,7 @@ async function saveDoc(btn){if(!auRequireEdit())return;
 function vDocList(kind){
  const cfg=DOC_CFG[kind],isQ=kind==="quotation";
  let list=[...docsOf(kind)];
- if(!$("allMonths").checked)list=list.filter(d=>inSelMonth(d.date));
+ if(!curAllMonths)list=list.filter(d=>inSelMonth(d.date));
  list.sort((a,b)=>(b.date||"").localeCompare(a.date||""));
  const tot=list.reduce((t,d)=>t+num(d.total),0);
  const adv=list.reduce((t,d)=>t+num(d.paid_amount),0);
@@ -3582,8 +3591,8 @@ function vDocList(kind){
     <button class="small danger" onclick="deleteDoc('${kind}','${d.id}')">Delete</button></td></tr>`).join("")}</tbody>
    <tfoot><tr class="tot"><td colspan="${isQ?5:6}">Total (${list.length})</td><td class="right">${money(tot)}</td>
    ${isQ?"":`<td class="right">${money(adv)}</td><td class="right">${money(tot-adv)}</td>`}<td colspan="2"></td></tr></tfoot></table></div>`
-  :`<div class="emptyState"><div class="emptyTitle">No ${cfg.plural.toLowerCase()} ${$("allMonths").checked?"yet":"in "+monthLabelText()}</div>
-    <p class="muted">Create one with the button above${$("allMonths").checked?"":" or tick “All months”"}.</p></div>`}
+  :`<div class="emptyState"><div class="emptyTitle">No ${cfg.plural.toLowerCase()} ${curAllMonths?"yet":"in "+monthLabelText()}</div>
+    <p class="muted">Create one with the button above${curAllMonths?"":" or tick “All months”"}.</p></div>`}
  </div>`;
 }
 async function deleteDoc(kind,id){if(!auRequireEdit())return;
@@ -3929,8 +3938,8 @@ async function deleteVoucher(id){if(!auRequireEdit())return;
   if(err){await reload();return msg("Voucher deleted, pakshe bill/invoice reverse fail aayi: "+err.message)}}
  msg("Deleted ✅",1);await reload()}
 function voucherRowsHtml(list){
- if(!list.length)return `<div class="emptyState"><div class="emptyTitle">No entries ${$("allMonths").checked?"yet":"in "+monthLabelText()}</div>
-  <p class="muted">Add one with the form above${$("allMonths").checked?"":" or tick “All months”"}.</p></div>`;
+ if(!list.length)return `<div class="emptyState"><div class="emptyTitle">No entries ${curAllMonths?"yet":"in "+monthLabelText()}</div>
+  <p class="muted">Add one with the form above${curAllMonths?"":" or tick “All months”"}.</p></div>`;
  const tot=list.reduce((t,v)=>t+num(v.amount),0);
  return `<div class="scroll"><table><thead><tr><th>Date</th><th>Type</th><th>Party / Category</th>
   <th>Account</th><th>Note</th><th class="right">Amount</th><th></th></tr></thead>
@@ -3949,7 +3958,7 @@ function vVoucherList(type){
  let list=vouchers.filter(v=>v.type===type);
  if(type==="expense")list=vouchers.filter(v=>["expense","income","transfer"].includes(v.type));
  if(listPeriod)list=list.filter(v=>v.date>=listPeriod.from&&v.date<=listPeriod.to);
- else if(!$("allMonths").checked)list=list.filter(v=>inSelMonth(v.date));
+ else if(!curAllMonths)list=list.filter(v=>inSelMonth(v.date));
  if(expenseCatFilter==="__income")list=list.filter(v=>v.type==="income");
  else if(expenseCatFilter==="__direct")list=list.filter(v=>v.type==="expense"
   &&/direct|labou?r|wage|freight|transport|loading/i.test(v.category||""));
@@ -3962,7 +3971,7 @@ function vVoucherList(type){
    +(listPeriod?" · "+listPeriod.label:"")
    +" (journal expense lines Journal Entries / Day Book-il kaanam)"):"")
   +voucherFormHtml()+
- `<div class="card"><h3>${titles[type]} ${listPeriod?"— "+listPeriod.label:$("allMonths").checked?"(all months)":"— "+monthLabelText()}</h3>
+ `<div class="card"><h3>${titles[type]} ${listPeriod?"— "+listPeriod.label:curAllMonths?"(all months)":"— "+monthLabelText()}</h3>
   ${searchBox("Search party, category, note…")}${voucherRowsHtml(list)}</div>`;
 }
 
@@ -4101,12 +4110,12 @@ function journalLineLabel(l){
 }
 function vJournals(){
  let list=[...journals];
- if(!$("allMonths").checked)list=list.filter(j=>inSelMonth(j.date));
+ if(!curAllMonths)list=list.filter(j=>inSelMonth(j.date));
  list.sort((a,b)=>(b.date||"").localeCompare(a.date||"")
   ||String(b.created_at||"").localeCompare(String(a.created_at||"")));
  const tot=list.reduce((t,j)=>t+num(j.total),0);
  return journalErrorHtml()+journalFormHtml()+
- `<div class="card"><h3>Journal Entries ${$("allMonths").checked?"(all months)":"— "+monthLabelText()}</h3>
+ `<div class="card"><h3>Journal Entries ${curAllMonths?"(all months)":"— "+monthLabelText()}</h3>
   ${searchBox("Search narration, account, party…")}
   ${list.length?`<div class="scroll"><table><thead><tr><th>Date</th><th>Narration / Lines</th>
    <th class="right">Debit</th><th class="right">Credit</th><th></th></tr></thead>
@@ -4120,8 +4129,8 @@ function vJournals(){
    <button class="small danger" onclick="deleteJournal('${j.id}')">Delete</button></td></tr>`}).join("")}</tbody>
   <tfoot><tr class="tot"><td colspan="2">Total (${list.length})</td>
    <td class="right">${money(tot)}</td><td class="right">${money(tot)}</td><td></td></tr></tfoot></table></div>`
-  :`<div class="emptyState"><div class="emptyTitle">No journal entries ${$("allMonths").checked?"yet":"in "+monthLabelText()}</div>
-    <p class="muted">Add one with the form above${$("allMonths").checked?"":" or tick “All months”"}.</p></div>`}
+  :`<div class="emptyState"><div class="emptyTitle">No journal entries ${curAllMonths?"yet":"in "+monthLabelText()}</div>
+    <p class="muted">Add one with the form above${curAllMonths?"":" or tick “All months”"}.</p></div>`}
  </div>`;
 }
 function vJournalView(){
@@ -4348,7 +4357,7 @@ function vStockOut(){
  const so=stockOuts.find(x=>x.id===editStockOutId)||{};
  const projects=[...new Set(stockOuts.map(x=>String(x.project||"").trim()).filter(Boolean))].sort();
  let list=[...stockOuts];
- if(!$("allMonths").checked)list=list.filter(x=>inSelMonth(x.date));
+ if(!curAllMonths)list=list.filter(x=>inSelMonth(x.date));
  if(stockOutProjectFilter)list=list.filter(x=>String(x.project||"").trim()===stockOutProjectFilter);
  list.sort((a,b)=>(b.date||"").localeCompare(a.date||"")
   ||String(b.created_at||"").localeCompare(String(a.created_at||"")));
@@ -4378,7 +4387,7 @@ function vStockOut(){
  <div class="rowBtns"><button onclick="saveStockOut(this)">💾 Save Stock Out</button>
  ${editStockOutId?`<button class="ghost" onclick="editStockOutId='';render()">Cancel edit</button>`:""}</div>
  </div>
- <div class="card"><h3>Stock Out Entries ${$("allMonths").checked?"(all months)":"— "+monthLabelText()}</h3>
+ <div class="card"><h3>Stock Out Entries ${curAllMonths?"(all months)":"— "+monthLabelText()}</h3>
   <div class="toolbar"><input class="search" type="search" placeholder="Search item, project, notes…" oninput="filterRows(this)">
   <select onchange="stockOutProjectFilter=this.value;render()" style="max-width:280px">
    <option value="">All Projects</option>
@@ -4397,8 +4406,8 @@ function vStockOut(){
   <tfoot><tr class="tot"><td colspan="2">Total (${list.length})</td>
    <td class="right">${qtyFmt(totQty)}</td><td colspan="2"></td>
    <td class="right">${money(totVal)}</td><td></td></tr></tfoot></table></div>`
-  :`<div class="emptyState"><div class="emptyTitle">No stock out entries ${$("allMonths").checked?"yet":"in "+monthLabelText()}</div>
-    <p class="muted">Add one with the form above${$("allMonths").checked?"":" or tick “All months”"}.</p></div>`}
+  :`<div class="emptyState"><div class="emptyTitle">No stock out entries ${curAllMonths?"yet":"in "+monthLabelText()}</div>
+    <p class="muted">Add one with the form above${curAllMonths?"":" or tick “All months”"}.</p></div>`}
  </div>
  ${projRows.length?`<div class="card"><h3>Project-wise Stock Out Summary</h3>
   <div class="scroll"><table><thead><tr><th>Project</th><th class="right">Entries</th>
@@ -4695,7 +4704,7 @@ function vDepreciation(){
    Received = invoice paid_amount (direct + allocated receipts, once)
    + unallocated receipt advance tagged to the project. */
 function vProjectProfit(){
- const all=$("allMonths").checked;
+ const all=curAllMonths;
  const period=all?"All months":monthLabelText();
  const rows=projectProfitRows(false);
  const names=allProjectNames();
@@ -4707,7 +4716,7 @@ function vProjectProfit(){
   .forEach(k=>t[k]=r2((t[k]||0)+r[k]));return t},{});
  const totPct=tot.invoiceExGst?r2(tot.grossProfit/tot.invoiceExGst*100):0;
  const controls=`<div class="card noPrint"><h3>Project Profit</h3>
-  <p class="muted">Project select cheythaal detail kaanam. Period: mukalile Month/Year,
+  <p class="muted">Project select cheythaal detail kaanam. Period: ee section-ile Month/Year,
   allenkil <b>All months</b> tick cheyyu (ippol: <b>${esc(period)}</b>).
   Project name quotation / sales order / invoice / expense / stock out-il same aayi kodukku.</p>
   <div class="grid"><div><label>Project</label>
