@@ -14,6 +14,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <style>
 :root{--green:#06351b;--green2:#0a4a26;--green3:#0e5c30;--ink:#14231a;--muted:#6b7a6f;--line:#e3e8e2;--bg:#f4f6f3;--gold:#c9a86a;--red:#b3261e;--amber:#9a6a00}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
@@ -256,6 +257,369 @@ input[readonly]{background:#eef3ec;color:var(--muted);font-weight:700;cursor:not
  .scroll th:first-child,.scroll td:first-child{position:static;box-shadow:none}
  @page{size:A4 portrait;margin:12mm}
 }
+
+/* ===== Staff Attendance & Salary section (merged from DEPTO Staff app) ===== */
+
+:root{--green:#06351b;--green2:#0a4a26;--green3:#0e5c30;--ink:#14231a;--muted:#6b7a6f;--line:#e3e8e2;--bg:#f4f6f3;--gold:#c9a86a}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased}
+header{background:rgba(255,255,255,.96);backdrop-filter:saturate(1.4) blur(10px);color:var(--ink);padding:12px 24px;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:20;border-bottom:1px solid var(--line);box-shadow:0 6px 24px rgba(20,35,26,.06)}
+.brand{display:flex;align-items:center;gap:16px;min-width:0}.brand>div:last-child{border-left:1px solid var(--line);padding-left:16px}
+.brand .logoCrop{flex:none;line-height:0}
+.brand .logoCrop img{width:168px;height:auto;aspect-ratio:2171/550;object-fit:contain;display:block}
+header h1{font-size:15px;margin:0;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--green)}
+header .sub{font-size:11px;color:var(--muted);letter-spacing:.09em;text-transform:uppercase;margin-top:3px}
+#userBox{display:flex;align-items:center;gap:12px}
+.wrap{width:100%;max-width:none;margin:0;padding:26px 24px 48px}
+.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:24px;box-shadow:0 10px 34px rgba(20,35,26,.06);margin-bottom:18px}
+.card h3{font-size:17px;font-weight:650;letter-spacing:.01em;color:var(--green)}
+input,select,button{font:inherit;padding:11px 13px;border:1px solid #d5ddd3;border-radius:11px;background:#fff;color:var(--ink);transition:border-color .15s,box-shadow .15s,background .15s}
+input:focus,select:focus{outline:none;border-color:var(--green3);box-shadow:0 0 0 3px rgba(14,92,48,.14)}
+button{background:var(--green);color:#fff;border:1px solid var(--green);cursor:pointer;font-weight:600;letter-spacing:.02em}
+button:hover{background:var(--green2)}
+button.ghost{background:transparent;color:var(--green);border:1px solid #c8d4c6}
+button.ghost:hover{background:#eef3ec}
+#userEmail{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-transform:none;letter-spacing:0;font-size:13px}
+button.danger{background:#fff;color:#b3261e;border:1px solid #efc4c0}
+button.danger:hover{background:#fdf0ef}
+button.small{padding:6px 11px;font-size:13px;border-radius:9px}
+label{font-size:12px;font-weight:650;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);display:block;margin:14px 0 6px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}
+/* ===== Menu (slide-in drawer) ===== */
+#menuBtn{display:inline-flex;align-items:center;gap:9px;background:var(--green);color:#fff;border:1px solid var(--green);border-radius:999px;padding:10px 18px 10px 15px;font-weight:650;letter-spacing:.03em;flex:none}
+#menuBtn:hover{background:var(--green2)}
+#menuBtn .bars{display:inline-flex;flex-direction:column;gap:4px}
+#menuBtn .bars i{display:block;width:17px;height:2px;border-radius:2px;background:#fff}
+#sectionName{font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--green);background:#eef3ec;border:1px solid #d8e2d5;border-radius:999px;padding:8px 15px;white-space:nowrap}
+.sectionBar{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:2px 2px 16px}
+.sectionBar h2{margin:0;font-size:23px;font-weight:750;letter-spacing:-.015em;color:var(--green)}
+.sectionBar .hint{font-size:12.5px;color:var(--muted)}
+#menuOverlay{position:fixed;inset:0;background:rgba(10,26,16,.45);backdrop-filter:blur(2px);opacity:0;pointer-events:none;transition:opacity .25s ease;z-index:60}
+#menuOverlay.open{opacity:1;pointer-events:auto}
+#drawer{position:fixed;top:0;left:0;bottom:0;width:min(320px,86vw);background:#fff;z-index:70;transform:translateX(-102%);transition:transform .28s cubic-bezier(.32,.72,.24,1);box-shadow:24px 0 60px rgba(6,53,27,.18);display:flex;flex-direction:column;overflow:hidden}
+#drawer.open{transform:translateX(0)}
+.drawerHead{padding:22px 22px 16px;border-bottom:1px solid var(--line);border-top:4px solid var(--green)}
+.drawerHead img{width:190px;max-width:78%;height:auto;aspect-ratio:2171/550;object-fit:contain;display:block}
+.drawerHead .dsub{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-top:10px}
+#drawerClose{position:absolute;top:14px;right:14px;width:38px;height:38px;min-height:38px;padding:0;border-radius:50%;background:#f1f4f0;color:var(--green);border:1px solid var(--line);font-size:17px;line-height:1}
+#drawerClose:hover{background:#e7eee5}
+.drawerNav{flex:1;overflow-y:auto;padding:14px 14px 20px;-webkit-overflow-scrolling:touch}
+.menuGroup{font-size:10.5px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);margin:18px 10px 7px}
+.menuGroup:first-child{margin-top:4px}
+.menuItem{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;background:transparent;color:var(--ink);border:0;border-radius:12px;padding:12px 14px;font-size:15px;font-weight:550;min-height:46px;position:relative}
+.menuItem:hover{background:#f2f6f1;color:var(--green)}
+.menuItem .chev{color:#b7c4b4;font-size:16px;line-height:1}
+.menuItem.active{background:var(--green);color:#fff;font-weight:700;box-shadow:0 8px 20px rgba(6,53,27,.22)}
+.menuItem.active .chev{color:rgba(255,255,255,.65)}
+.drawerFoot{border-top:1px solid var(--line);padding:16px 22px;font-size:12.5px;color:var(--muted)}
+.drawerFoot b{color:var(--green);display:block;font-size:13px;margin-bottom:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.menuOpen{overflow:hidden}
+table{border-collapse:separate;border-spacing:0;width:100%;font-size:14px}
+th,td{border-bottom:1px solid var(--line);padding:10px 10px;text-align:left;vertical-align:middle}
+th{font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:650;background:#fafbfa}
+tr:last-child td{border-bottom:0}
+.scroll{overflow-x:auto}
+.msg{padding:13px 16px;border-radius:13px;margin:0 0 16px;display:none;font-size:14px}
+.msg.ok{background:#e7f3ea;color:#14532d;border:1px solid #cbe5d2;display:block}
+.msg.err{background:#fdecea;color:#8f1616;border:1px solid #f5cfca;display:block}
+.hidden{display:none!important}.muted{color:var(--muted);font-size:13px}.right{text-align:right}.center{text-align:center}
+.att select{width:60px;padding:6px 2px;text-align:center;font-weight:700;border-radius:8px}
+td.A{background:#ff0000!important}td.A select{background:#ff0000;color:#fff;font-weight:800;border-color:#ff0000}
+td.P{background:#e7f3ea}td.H{background:#fff4d6}td.L{background:#e8eef7}td.WO{background:#f0f1ef;color:#8a958c}
+.ot input{width:60px;padding:6px 4px;text-align:center;border-radius:8px}
+.big{font-size:23px;font-weight:800;color:var(--green);letter-spacing:-.01em}
+/* Login */
+.loginWrap{max-width:480px;margin:26px auto 0}
+.loginHero{background:#fff;border:1px solid var(--line);border-bottom:0;border-top:4px solid var(--green);border-radius:22px 22px 0 0;overflow:hidden;text-align:center;padding:34px 30px 8px}
+.loginHero .heroCrop{line-height:0}
+.loginHero .heroCrop img{width:100%;max-width:380px;height:auto;aspect-ratio:2171/550;object-fit:contain;display:block;margin:0 auto}
+.loginHero .tag{color:var(--muted);font-size:13.5px;font-style:italic;margin:2px 20px 0}
+.loginHero .services{color:var(--muted);font-size:9.5px;letter-spacing:.18em;text-transform:uppercase;margin:10px 16px 0;line-height:1.7}
+.loginCard{background:#fff;border:1px solid var(--line);border-top:0;border-radius:0 0 22px 22px;padding:22px 30px 32px;box-shadow:0 24px 60px rgba(6,53,27,.12)}
+.loginCard h2{margin:0 0 6px;color:var(--green);font-size:21px;font-weight:700;letter-spacing:-.01em}
+.loginCard button{padding:13px}
+#stPayslip{background:#fff;border:1.5px solid var(--green);border-radius:6px;padding:34px;max-width:760px;margin:14px auto}
+#stPayslip .plogo{margin:0 auto 10px;line-height:0;text-align:center}
+#stPayslip .plogo img{width:280px;max-width:80%;height:auto;aspect-ratio:2171/550;object-fit:contain;display:block;margin:0 auto;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#stPayslip h2{text-align:center;color:var(--green);margin:0;letter-spacing:.12em;text-transform:uppercase;font-size:19px}
+#stPayslip h3{text-align:center;margin:6px 0 20px;color:#44524a;font-weight:600}
+#stPayslip h4{color:var(--green);letter-spacing:.08em;text-transform:uppercase;font-size:12px;margin:20px 0 6px}
+
+#stReport,#stStaffList,#stAttReport{background:#fff;border:1.5px solid var(--green);border-radius:6px;padding:30px;margin:14px auto}
+#stReport .rlogo,#stStaffList .rlogo,#stAttReport .rlogo{margin:0 auto 10px;line-height:0;text-align:center}
+#stReport .rlogo img,#stStaffList .rlogo img,#stAttReport .rlogo img{width:300px;max-width:70%;height:auto;aspect-ratio:2171/550;object-fit:contain;display:block;margin:0 auto;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#stReport h2,#stStaffList h2,#stAttReport h2{text-align:center;color:var(--green);margin:0;letter-spacing:.12em;text-transform:uppercase;font-size:19px}
+#stReport h3,#stStaffList h3,#stAttReport h3{text-align:center;margin:6px 0 18px;color:#44524a;font-weight:600}
+#stReport table,#stStaffList table{font-size:12.5px}
+#stAttReport table{font-size:11px}
+#stAttReport th,#stAttReport td{padding:5px 3px;text-align:center;border-bottom:1px solid var(--line);white-space:nowrap}
+#stAttReport td.staffCell,#stAttReport th.staffCell{text-align:left;min-width:150px;white-space:normal}
+#stAttReport td.dayCell{font-weight:700;min-width:26px}
+#stAttReport td.A{color:#fff}
+#stAttReport .legend{font-size:12px;color:#44524a;margin:10px 0 0}
+#stReport th,#stReport td,#stStaffList th,#stStaffList td{padding:7px 6px;border-bottom:1px solid var(--line)}
+#stReport tr.tot td,#stStaffList tr.tot td,#stAttReport tr.tot td{border-top:2px solid var(--green);font-weight:800;color:var(--green)}
+.sig{display:flex;justify-content:space-between;margin-top:64px;color:#44524a;font-size:13.5px}
+@media(max-width:640px){.wrap{padding:16px 12px 36px}.card{padding:18px;border-radius:15px}header{padding:10px 14px}.brand .logoCrop img{width:112px}header h1{font-size:13px}th,td{padding:8px 6px;font-size:13px}.loginCard{padding:24px 20px 28px}.loginHero{padding:24px 18px 22px}}
+@media print{body{background:#fff}body *{visibility:hidden}#drawer,#menuOverlay,#menuBtn,.sectionBar{display:none!important}
+body.print-stpayslip #stPayslip,body.print-stpayslip #stPayslip *{visibility:visible}
+body.print-streport #stReport,body.print-streport #stReport *{visibility:visible}
+body.print-ststafflist #stStaffList,body.print-ststafflist #stStaffList *{visibility:visible}
+body.print-stattreport #stAttReport,body.print-stattreport #stAttReport *{visibility:visible}
+#stPayslip{position:absolute;inset:0;width:100%;max-width:none;border:1.5px solid var(--green);margin:0;border-radius:0}
+#stReport,#stStaffList,#stAttReport{position:absolute;inset:0;width:100%;max-width:none;border:1.5px solid var(--green);margin:0;border-radius:0;padding:18px}
+#stAttReport{padding:12px}
+#stAttReport .scroll{overflow:visible}
+#stAttReport table{min-width:0!important;width:100%;font-size:8.5px}
+#stAttReport th,#stAttReport td{padding:3px 2px}
+#stAttReport td.staffCell,#stAttReport th.staffCell{min-width:0}
+#stAttReport td.dayCell{min-width:0}
+#stAttReport .scroll th:first-child,#stAttReport .scroll td:first-child{position:static;box-shadow:none}
+#stAttReport .rlogo img{width:220px}
+@page{size:A4 portrait;margin:12mm}
+@page streport{size:A4 landscape;margin:10mm}
+#stReport,#stAttReport{page:streport}}
+
+/* ===== Polish pass: black transparent logo, mobile alignment, desktop refinement ===== */
+html{-webkit-text-size-adjust:100%}
+body{line-height:1.45}
+button{min-height:42px}
+button:active{transform:translateY(1px)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--green3);outline-offset:2px}
+.monthCard{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:end;padding:18px 24px}
+.monthCard label{margin-top:0}
+.monthCard select{min-width:150px}
+#monthLabel{padding-bottom:12px;font-weight:600;color:var(--green)}
+.authBtns{display:flex;gap:10px;margin-top:22px}
+.authBtns button{flex:1}
+.actionCard{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
+.actionCard label{margin:0 0 6px;width:100%}
+.actionCard select{min-width:220px;max-width:100%}
+.emptyState{text-align:center;padding:44px 24px}
+.emptyTitle{font-size:18px;font-weight:700;color:var(--green);margin-bottom:6px}
+.emptyState p{margin:0}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+.scroll table{min-width:620px}
+.scroll::-webkit-scrollbar{height:6px}
+.scroll::-webkit-scrollbar-thumb{background:#c9d4c7;border-radius:99px}
+tbody tr:hover td{background:#f7faf6}
+td.A:hover{background:#ff0000!important}
+.card h3{margin-bottom:14px}
+.card h4{color:var(--green);letter-spacing:.06em;text-transform:uppercase;font-size:12px;margin:22px 0 8px}
+#stPayslip,#stReport,#stStaffList,#stAttReport{overflow-x:auto;-webkit-overflow-scrolling:touch}
+#stPayslip table,#stReport table,#stStaffList table,#stAttReport table{min-width:540px}
+#stAttReport table{min-width:1100px}
+#stReport table{min-width:900px}
+.scroll th:first-child,.scroll td:first-child{position:sticky;left:0;background:#fff;z-index:2;box-shadow:1px 0 0 var(--line)}
+.scroll th:first-child{background:#fafbfa;z-index:3}
+@media(max-width:640px){
+ .wrap{padding:14px 12px 40px}
+ header{padding:10px 14px;gap:8px 12px}
+ .brand{gap:12px}
+ .brand>div:last-child{padding-left:12px}
+ .brand .logoCrop img{width:118px}
+ header h1{font-size:12.5px;letter-spacing:.11em}
+ header .sub{font-size:9.5px}
+ #userBox{gap:8px;margin-left:auto}
+ #userEmail{display:none}
+ .card{padding:18px 16px;border-radius:16px;margin-bottom:14px}
+ input,select,button{font-size:16px;padding:11px 12px}
+ button.small{font-size:13.5px;padding:8px 12px;min-height:38px}
+ .grid{grid-template-columns:1fr;gap:4px}
+ .grid label{margin-top:12px}
+ .monthCard{padding:16px;gap:10px}
+ .monthCard>div{flex:1 1 130px}
+ .monthCard select{width:100%;min-width:0}
+ #monthLabel{flex:1 1 100%;padding-bottom:0}
+ #menuBtn{padding:9px 14px 9px 12px;font-size:14.5px}
+ #sectionName{display:none}
+ .brand>div:last-child{display:none}
+ .sectionBar h2{font-size:20px}
+ .sectionBar .hint{display:none}
+ .drawerHead img{width:168px}
+ .menuItem{padding:13px 14px;font-size:15.5px}
+ .card .scroll,#stReport .scroll,#stStaffList .scroll{margin:0 -16px;padding:0 16px}
+ .scroll table{min-width:600px}
+ th,td{padding:9px 7px;font-size:13.5px}
+ .att select{width:56px;min-height:40px;font-size:14px}
+ .ot input{width:56px;min-height:40px;font-size:15px}
+ .loginWrap{margin-top:8px}
+ .loginHero{padding:26px 20px 4px}
+ .loginCard{padding:20px 20px 26px}
+ .authBtns{flex-direction:column}
+ .authBtns button{width:100%}
+ .actionCard select{flex:1 1 100%;min-width:0}
+ .actionCard button{flex:1 1 100%}
+ #stPayslip,#stReport,#stStaffList{padding:20px 16px;margin:10px 0}
+ #stPayslip .plogo img{width:230px}
+ #stReport .rlogo img,#stStaffList .rlogo img{width:240px}
+ .big{font-size:20px}
+ .sig{margin-top:48px;gap:16px;font-size:12.5px}
+}
+@media print{
+ #stPayslip,#stReport,#stStaffList{overflow:visible}
+ #stPayslip table,#stReport table,#stStaffList table{min-width:0}
+ .scroll{overflow:visible;margin:0;padding:0}
+ .scroll table{min-width:0}
+}
+
+.shareBtns{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+.shareBtns button{flex:0 1 auto}
+button.mailBtn{background:#fff;color:var(--green);border:1px solid #b9cbb6}
+button.mailBtn:hover{background:#eef3ec}
+button.waBtn{background:#128c4b;border-color:#128c4b;color:#fff}
+button.waBtn:hover{background:#0e7a3f}
+.shareNote{color:var(--muted);font-size:12.5px;margin:9px 0 0}
+.actionCard .shareBtns{margin-top:0;flex:1 1 auto}.actionCard .shareNote{flex:1 1 100%}
+@media(max-width:640px){.shareBtns{width:100%}.shareBtns button{flex:1 1 150px}.actionCard .shareBtns button{flex:1 1 150px}}
+@media print{.shareBtns,.shareNote{display:none!important}}
+.impWarn{background:#fff8e6;border:1px solid #f0dfae;color:#6b5510;border-radius:12px;padding:12px 14px;font-size:13.5px;max-height:220px;overflow:auto}
+.impWarn li{margin:3px 0}
+.impStats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:14px 0}
+.impStat{background:#f7faf6;border:1px solid var(--line);border-radius:13px;padding:13px;text-align:center}
+.impStat b{display:block;font-size:20px;color:var(--green)}
+.impStat span{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.filePick{display:block;border:1.5px dashed #b9cbb6;border-radius:14px;padding:20px;text-align:center;cursor:pointer;background:#fbfdfb}
+.filePick:hover{background:#f2f7f1}
+.filePick input{display:none}
+@media(max-width:640px){.impStats{grid-template-columns:repeat(2,1fr)}}
+
+button:disabled{opacity:.65;cursor:wait;transform:none}
+/* ===== PDF generation clone (same report element as print, laid out for A4) ===== */
+.pdfClone{position:fixed;left:0;top:0;z-index:-1;pointer-events:none;background:#fff;overflow:visible!important;margin:0!important;border-radius:0!important;box-shadow:none!important}
+.pdfClone .scroll{overflow:visible!important;margin:0!important;padding:0!important}
+.pdfClone table{min-width:0!important;width:100%!important}
+.pdfClone .scroll th:first-child,.pdfClone .scroll td:first-child{position:static!important;box-shadow:none!important}
+.pdfClone img{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#stPayslip.pdfClone{max-width:none}
+#stAttReport.pdfClone{padding:16px}
+#stAttReport.pdfClone table{font-size:9px}
+#stAttReport.pdfClone th,#stAttReport.pdfClone td{padding:3px 2px}
+#stAttReport.pdfClone td.staffCell,#stAttReport.pdfClone th.staffCell{min-width:132px}
+#stAttReport.pdfClone td.dayCell{min-width:0}
+#stReport.pdfClone table{font-size:11px}
+#stReport.pdfClone th,#stReport.pdfClone td{padding:6px 5px}
+
+/* ===== Professional payslip (Zoho-style layout, DEPTO branding) ===== */
+#stPayslip{background:#fff;border:1px solid #dde3da;border-radius:14px;box-shadow:0 14px 40px rgba(20,35,26,.07);padding:38px 40px 26px;max-width:820px;margin:14px auto;color:#1c2520;overflow:visible;font-size:14.5px;line-height:1.5}
+#stPayslip *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.psHead{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;padding-bottom:18px;border-bottom:1px solid #d7ddd5}
+.psBrand img{width:205px;max-width:56vw;height:auto;aspect-ratio:2171/550;object-fit:contain;display:block}
+.psCompany{margin-top:7px;font-size:12px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--green)}
+.psMonth{text-align:right;flex:none;padding-top:2px}
+.psMonth .psMonthLabel{color:#6b7a6f;font-size:13.5px}
+.psMonth .psMonthValue{font-size:21px;font-weight:800;letter-spacing:-.01em;color:#141c17;margin-top:2px}
+.psSummary{display:grid;grid-template-columns:1.12fr .88fr;gap:34px;margin-top:24px;align-items:start}
+.psSummaryTitle{font-size:12.5px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:#5c6a60;margin:0 0 13px}
+.psRow{display:grid;grid-template-columns:148px 14px 1fr;gap:2px;padding:4.5px 0;align-items:baseline}
+.psRow .k{color:#5c6a60}
+.psRow .colon{color:#5c6a60}
+.psRow .v{font-weight:600;color:#1c2520;overflow-wrap:anywhere}
+.psNetCard{border:1px solid #cfd8cf;border-radius:12px;overflow:hidden;background:#fff}
+.psNetTop{background:#eaf6ee;padding:20px 24px 18px;border-left:0}
+.psNetAmount{font-size:31px;font-weight:800;letter-spacing:-.02em;color:#101713;border-left:4px solid #57b06e;padding-left:14px;line-height:1.15;overflow-wrap:anywhere}
+.psNetLabel{color:#4c6a55;font-size:14px;margin:5px 0 0 18px}
+.psNetRows{padding:13px 24px 15px;border-top:1px dashed #cfe0d2}
+.psNetRows .psRow{grid-template-columns:1fr 14px auto;padding:4px 0}
+.psNetRows .v{text-align:right}
+.psDash{border:0;border-top:1px dashed #c3cec2;margin:24px 0 0}
+.psCols{display:grid;grid-template-columns:1fr 1fr;border:1px solid #d7ddd5;border-radius:12px;overflow:hidden;margin-top:24px;background:#fff}
+.psCol{display:flex;flex-direction:column;min-width:0}
+.psCol + .psCol{border-left:1px solid #e2e7e0}
+.psColHead{display:flex;justify-content:space-between;gap:14px;padding:17px 22px 12px;border-bottom:1px dashed #d7ddd5;font-size:12.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#26322a}
+.psLine{display:flex;justify-content:space-between;gap:16px;padding:11px 22px;align-items:baseline}
+.psLine .amt{font-weight:700;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.psLine .sub{display:block;color:#7a877d;font-size:12px;margin-top:1px}
+.psColFoot{margin-top:auto;display:flex;justify-content:space-between;gap:16px;padding:14px 22px;background:#f5f7f5;font-weight:800;color:#1c2520}
+.psColFoot .amt{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.psTotalBar{display:flex;justify-content:space-between;align-items:stretch;border:1px solid #d7ddd5;border-radius:12px;overflow:hidden;margin-top:24px;background:#fff}
+.psTotalText{padding:15px 22px}
+.psTotalText b{display:block;font-size:14px;letter-spacing:.05em;text-transform:uppercase;color:#141c17}
+.psTotalText span{color:#6b7a6f;font-size:13.5px}
+.psTotalAmt{display:flex;align-items:center;background:#eaf6ee;padding:15px 26px;font-size:19px;font-weight:800;color:#101713;white-space:nowrap;font-variant-numeric:tabular-nums}
+.psWords{text-align:right;margin:20px 2px 0;color:#26322a}
+.psWords span{color:#6b7a6f}
+.psFoot{border-top:1px solid #d7ddd5;margin-top:18px;padding-top:16px;text-align:center;color:#6b7a6f;font-size:12.5px}
+@media(max-width:640px){
+ #stPayslip{padding:24px 18px 20px;margin:10px 0;border-radius:12px;font-size:14px}
+ .psBrand img{width:150px}
+ .psMonth .psMonthValue{font-size:17px}
+ .psMonth .psMonthLabel{font-size:12px}
+ .psSummary{grid-template-columns:1fr;gap:22px;margin-top:20px}
+ .psRow{grid-template-columns:132px 12px 1fr}
+ .psNetAmount{font-size:27px}
+ .psCols{grid-template-columns:1fr}
+ .psCol + .psCol{border-left:0;border-top:1px solid #e2e7e0}
+ .psColHead,.psLine,.psColFoot{padding-left:17px;padding-right:17px}
+ .psTotalBar{flex-direction:column}
+ .psTotalAmt{justify-content:flex-end;padding:13px 20px}
+ .psWords{text-align:left}
+}
+/* Print + generated-PDF clone: always the two-column A4 layout */
+@media print{
+ #stPayslip{border:0;box-shadow:none;padding:4px 2px 0;overflow:visible}
+ .psSummary{grid-template-columns:1.12fr .88fr;gap:34px}
+ .psCols{grid-template-columns:1fr 1fr}
+ .psCol + .psCol{border-left:1px solid #e2e7e0;border-top:0}
+ .psTotalBar{flex-direction:row}
+ .psWords{text-align:right}
+}
+#stPayslip.pdfClone{border:0;box-shadow:none;padding:34px 38px 24px;overflow:visible!important}
+#stPayslip.pdfClone .psSummary{grid-template-columns:1.12fr .88fr;gap:34px}
+#stPayslip.pdfClone .psCols{grid-template-columns:1fr 1fr}
+#stPayslip.pdfClone .psCol + .psCol{border-left:1px solid #e2e7e0;border-top:0}
+#stPayslip.pdfClone .psTotalBar{flex-direction:row}
+#stPayslip.pdfClone .psWords{text-align:right}
+
+/* ===== Attendance / Overtime grids: sideways scroll reachable at top, sticky header + staff column ===== */
+.scrollHint{margin:0 0 8px;font-size:12.5px}
+.topScroll{overflow-x:auto;overflow-y:hidden;height:16px;margin:0 0 4px;-webkit-overflow-scrolling:touch;scrollbar-width:auto}
+.topScroll>div{height:1px}
+.topScroll::-webkit-scrollbar{height:10px}
+.topScroll::-webkit-scrollbar-track{background:#eef3ec;border-radius:99px}
+.topScroll::-webkit-scrollbar-thumb{background:#9db8a2;border-radius:99px}
+.gridNav{display:flex;align-items:center;gap:8px;margin:0 0 6px}
+.gridNav .topScroll{flex:1 1 auto;min-width:0;margin:0}
+.scrollBtn{flex:none;width:52px;height:44px;min-height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center;background:var(--green);color:#fff;border:1px solid var(--green);border-radius:12px;font-size:17px;line-height:1;cursor:pointer;box-shadow:0 6px 16px rgba(6,53,27,.18);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation;transition:background .15s,opacity .15s,transform .1s}
+.scrollBtn:hover{background:var(--green2)}
+.scrollBtn:active{background:var(--green3);transform:scale(.96)}
+.scrollBtn:focus-visible{outline:none;box-shadow:0 0 0 3px rgba(14,92,48,.35)}
+.scrollBtn.is-off{opacity:.32;box-shadow:none}
+.gridScroll{overflow:auto!important;max-height:min(68dvh,720px);border:1px solid var(--line);border-radius:12px;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:auto;background:#fff}
+.gridScroll::-webkit-scrollbar{width:10px;height:10px}
+.gridScroll::-webkit-scrollbar-track{background:#eef3ec}
+.gridScroll::-webkit-scrollbar-thumb{background:#9db8a2;border-radius:99px;border:2px solid #eef3ec}
+.gridScroll thead th{position:sticky;top:0;z-index:6;background:#eef3ec;box-shadow:0 1px 0 var(--line)}
+.gridScroll thead th:first-child{left:0;z-index:8}
+.gridScroll tbody td:first-child{position:sticky;left:0;z-index:4;background:#fff;box-shadow:1px 0 0 var(--line)}
+.gridScroll .pinRight{position:sticky;right:0;z-index:4;background:#fff;box-shadow:-1px 0 0 var(--line)}
+.gridScroll thead .pinRight{z-index:8;background:#eef3ec}
+.gridScroll tbody tr:hover td:first-child,.gridScroll tbody tr:hover .pinRight{background:#f7faf6}
+.dayHead span{display:block;font-size:10px;font-weight:600;letter-spacing:.04em;color:var(--muted);text-transform:none;margin-top:1px}
+@media(max-width:640px){
+ .card .gridScroll{margin:0;padding:0}
+ .gridScroll{max-height:62dvh}
+ .topScroll{height:18px}
+ .scrollBtn{width:48px;height:46px;min-height:46px}
+}
+@media print{
+ .topScroll,.scrollHint,.gridNav{display:none!important}
+ .gridScroll{overflow:visible!important;max-height:none!important;border:0;border-radius:0}
+ .gridScroll thead th,.gridScroll tbody td:first-child,.gridScroll .pinRight{position:static!important;box-shadow:none!important}
+}
+.pdfClone .topScroll,.pdfClone .gridNav{display:none!important}
+.pdfClone .gridScroll{overflow:visible!important;max-height:none!important;border:0;border-radius:0}
+.pdfClone .gridScroll thead th,.pdfClone .gridScroll tbody td:first-child,.pdfClone .gridScroll .pinRight{position:static!important;box-shadow:none!important}
+
+/* ===== Desktop full width: no empty space on either side (screen only; print/PDF unchanged) ===== */
+@media screen and (min-width:641px){
+ header{padding:12px 24px}
+ .wrap{width:100%;max-width:none;margin:0;padding:26px 24px 48px}
+ .card{width:100%}
+ .grid{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+ .topScroll,.gridScroll,.gridNav{width:100%}
+}
+
 </style></head><body>
 <header><div style="display:flex;align-items:center;gap:16px;min-width:0">
 <button id="menuBtn" class="hidden" onclick="openMenu()" aria-label="Open menu" aria-expanded="false" aria-controls="drawer"><span class="bars"><i></i><i></i><i></i></span>Menu</button>
@@ -379,6 +743,7 @@ const MENU=[
  ["Masters",[["customers","Customers"],["suppliers","Suppliers"],["items","Items / Stock"]]],
  ["Assets",[["assets","Fixed Assets"]]],
  ["Reports",[["pl","Profit & Loss"],["bs","Balance Sheet"],["inventory","Inventory Report"],["depreciation","Depreciation Report"],["statement","Party Statement"],["recpay","Receivable & Payable"],["gst","GST Report"],["daybook","Day Book"]]],
+ ["Staff",[["stStaff","Staff"],["stAttendance","Attendance"],["stOvertime","Overtime"],["stAdvances","Advances"],["stSalary","Salary"],["stTotalPayable","Total Payable"],["stPayslip","Payslip"],["stMonthlyReport","Monthly Report"],["stAttendanceReport","Attendance Report"],["stStaffList","Staff List"],["stImport","Bulk Import"],["stSettings","Staff Settings"]]],
  ["",[["settings","Settings"]]]];
 const TITLES={};MENU.forEach(([,its])=>its.forEach(([k,t])=>TITLES[k]=t));
 TITLES.invoiceView="Invoice";TITLES.voucherForm="Voucher";
@@ -387,7 +752,7 @@ TITLES.quotationView="Quotation";TITLES.salesOrderView="Sales Order";TITLES.jour
  $("selMonth").innerHTML=MONTHS.map((m,i)=>`<option value="${i}">${m}</option>`).join("");
  const y=new Date().getFullYear();let ys="";for(let i=y-3;i<=y+5;i++)ys+=`<option>${i}</option>`;
  $("selYear").innerHTML=ys;$("selMonth").value=new Date().getMonth();$("selYear").value=y;
- $("selMonth").onchange=$("selYear").onchange=()=>render();
+ $("selMonth").onchange=$("selYear").onchange=async()=>{await stLoadMonth(false);render()};
  $("allMonths").onchange=()=>render();
  $("drawerNav").innerHTML=MENU.map(([g,its])=>
   (g?`<div class="menuGroup">${g}</div>`:"")+its.map(([k,t])=>
@@ -408,7 +773,7 @@ function go(t){
  else if(t==="payments")voucherType="payment";
  else if(t==="expenses")voucherType="expense";
  tab=t;closeMenu();render();window.scrollTo({top:0,behavior:"smooth"})}
-const MONTH_TABS=["dashboard","sales","purchase","stockOut","quotations","salesOrders","receipts","payments","expenses","journals","cashbook","bankbook","pl","bs","inventory","depreciation","statement","recpay","gst","daybook"];
+const MONTH_TABS=["stStaff","stAttendance","stOvertime","stAdvances","stSalary","stTotalPayable","stPayslip","stMonthlyReport","stAttendanceReport","stStaffList","stImport","stSettings","dashboard","sales","purchase","stockOut","quotations","salesOrders","receipts","payments","expenses","journals","cashbook","bankbook","pl","bs","inventory","depreciation","statement","recpay","gst","daybook"];
 const LIST_TABS=["sales","purchase","stockOut","quotations","salesOrders","receipts","payments","expenses","journals"];
 function render(){
  document.querySelectorAll(".menuItem").forEach(b=>b.classList.toggle("active",b.dataset.t===tab));
@@ -425,10 +790,771 @@ function render(){
   journals:vJournals,journalView:vJournalView,
   cashbook:()=>vBook("cash"),bankbook:()=>vBook("bank"),
   customers:()=>vParties("customer"),suppliers:()=>vParties("supplier"),items:vItems,
-  stockOut:vStockOut,assets:vAssets,assetView:vAssetView,pl:vPL,bs:vBS,inventory:vInventory,depreciation:vDepreciation,statement:vStatement,recpay:vRecPay,gst:vGST,daybook:vDayBook,settings:vSettings};
+  stockOut:vStockOut,assets:vAssets,assetView:vAssetView,pl:vPL,bs:vBS,inventory:vInventory,depreciation:vDepreciation,statement:vStatement,recpay:vRecPay,gst:vGST,daybook:vDayBook,settings:vSettings,
+  stStaff:()=>stView(stVStaff),stAttendance:()=>stView(stVAtt),stOvertime:()=>stView(stVOT),
+  stAdvances:()=>stView(stVAdv),stSalary:()=>stView(stVSalary),stTotalPayable:()=>stView(stVTotal),
+  stPayslip:()=>stView(stVPayslip),stMonthlyReport:()=>stView(stVReport),
+  stAttendanceReport:()=>stView(stVAttReport),stStaffList:()=>stView(stVStaffList),
+  stImport:()=>stView(stVImport),stSettings:()=>stView(stVSettings)};
+ const _sx=window.scrollX,_sy=window.scrollY,_ae=document.activeElement,_fid=_ae&&_ae.id?_ae.id:null;
  $("tabContent").innerHTML=(V[tab]||vDashboard)();
+ stInitGridScrolls();
+ if(_sx||_sy)window.scrollTo(_sx,_sy);
+ if(_fid){const el=$(_fid);if(el&&el!==document.body){try{el.focus({preventScroll:true})}catch(e){}}}
 }
 
+/* ============================================================
+   STAFF ATTENDANCE & SALARY — merged as-is from DEPTO Staff app.
+   Same Supabase project/login and SAME tables (staff, attendance,
+   overtime, advances, adjustments, payments, settings), so data
+   entered in the standalone staff app shows here unchanged.
+   All staff state/functions are st-prefixed to avoid collisions
+   with ERP globals. ERP month selector drives the staff month.
+   ============================================================ */
+let stStaffData=[],stAttData={},stOtData={},stAdvances=[],stAdjData={},stPayData={};
+let stSettingsData={company_name:"DEPTO DESIGNS",working_days:26,hours_per_day:8,ot_multiplier:1.5};
+let stPayslipStaffId="",stStaffError="";
+function stMonthKey(){return $("selYear").value+"-"+String(+$("selMonth").value+1).padStart(2,"0")}
+function stDaysInMonth(){return new Date(+$("selYear").value,+$("selMonth").value+1,0).getDate()}
+function stDayName(d){return ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][new Date(+$("selYear").value,+$("selMonth").value,d).getDay()]}
+
+async function stLoadAll(){await stLoadStaffData(true)}
+async function stLoadStaffData(shouldRender){
+ try{
+  const{data,error}=await sb.from("settings").select("*").maybeSingle();
+  if(!error&&data)stSettingsData={...stSettingsData,...data};
+  const s=await sb.from("staff").select("*").order("name");
+  if(s.error)throw s.error;
+  stStaffData=s.data||[];
+  await stLoadMonthData();
+  stStaffError="";
+ }catch(e){stStaffError=(e&&e.message)||String(e)}
+ if(shouldRender)render();
+ return !stStaffError;
+}
+async function stLoadMonth(shouldRender){
+ try{await stLoadMonthData();stStaffError=""}
+ catch(e){stStaffError=(e&&e.message)||String(e)}
+ if(shouldRender!==false)render();
+}
+async function stLoadMonthData(){const mk=stMonthKey();
+ const[a,o,ad,aj,p]=await Promise.all([
+  sb.from("attendance").select("*").eq("month",mk),sb.from("overtime").select("*").eq("month",mk),
+  sb.from("advances").select("*").eq("month",mk).order("advance_date"),
+  sb.from("adjustments").select("*").eq("month",mk),sb.from("payments").select("*").eq("month",mk)]);
+ for(const r of[a,o,ad,aj,p])if(r.error)throw r.error;
+ stAttData={};(a.data||[]).forEach(r=>stAttData[r.staff_id+"_"+r.day]=r.status);
+ stOtData={};(o.data||[]).forEach(r=>stOtData[r.staff_id+"_"+r.day]=r.hours);
+ stAdvances=ad.data||[];stAdjData={};(aj.data||[]).forEach(r=>stAdjData[r.staff_id]=r);
+ stPayData={};(p.data||[]).forEach(r=>stPayData[r.staff_id]=r);}
+function stErrorHtml(){return `<div class="card emptyState"><div class="emptyTitle">Staff section setup needed</div><p class="muted">Staff data load cheyyan pattiyilla: ${esc(stStaffError)} — staff tables (staff, attendance, overtime, advances, adjustments, payments, settings) Supabase-il undo ennu check cheyyu. Bakki ERP sections work cheyyum.</p></div>`}
+function stView(fn){return stStaffError?stErrorHtml():fn()}
+function stMonthNetPayable(){return stStaffData.reduce((t,s)=>t+stCalc(s).net,0)}
+
+/* ---------- CALC ---------- */
+function stCalc(s){let paid=0,present=0,leave=0,half=0,absent=0,wo=0,otHrs=0;
+ for(let d=1;d<=stDaysInMonth();d++){const v=stAttData[s.id+"_"+d];
+  if(v==="P"){paid+=1;present++}else if(v==="H"){paid+=.5;half++}else if(v==="L"){paid+=1;leave++}else if(v==="A")absent++;else if(v==="WO")wo++;
+  otHrs+=num(stOtData[s.id+"_"+d])}
+ const wd=num(stSettingsData.working_days)||26,hpd=num(stSettingsData.hours_per_day)||8,mult=num(stSettingsData.ot_multiplier)||1.5;
+ const basic=num(s.basic_salary),earned=Math.min(basic,basic/wd*paid);
+ const rate=s.manual_ot_rate?num(s.manual_ot_rate):basic/wd/hpd*mult,otAmt=rate*otHrs;
+ const a=stAdjData[s.id]||{},bonus=num(a.bonus),ded=num(a.other_deduction);
+ const adv=stAdvances.filter(x=>x.staff_id===s.id).reduce((t,x)=>t+num(x.amount),0);
+ const gross=earned+otAmt+bonus,net=gross-adv-ded;
+ return{paid,present,leave,half,absent,wo,otHrs,basic,earned,rate,otAmt,bonus,ded,adv,gross,net}}
+function stStaffName(id){const s=stStaffData.find(x=>x.id===id);return s?s.name:"—"}
+
+/* ---------- RENDER ---------- */
+function stGridNav(id){return `<div class="gridNav"><button type="button" class="scrollBtn" data-grid="${id}" data-dir="-1" aria-label="Scroll left" title="Scroll left (hold to keep scrolling)">&#9664;</button><div class="topScroll" data-for="${id}" aria-hidden="true"><div></div></div><button type="button" class="scrollBtn" data-grid="${id}" data-dir="1" aria-label="Scroll right" title="Scroll right (hold to keep scrolling)">&#9654;</button></div>`}
+const stGridScrollPos={};
+function stInitGridScrolls(){
+ document.querySelectorAll(".gridScroll").forEach(grid=>{
+  const id=grid.id,top=id?document.querySelector('.topScroll[data-for="'+id+'"]'):null;
+  const saved=id?stGridScrollPos[id]:null;
+  let syncing=false;
+  const setWidth=()=>{if(top&&top.firstElementChild)top.firstElementChild.style.width=grid.scrollWidth+"px"};
+  setWidth();
+  if(saved){grid.scrollLeft=saved.x;grid.scrollTop=saved.y}
+  if(top)top.scrollLeft=grid.scrollLeft;
+  requestAnimationFrame(()=>{setWidth();if(top&&!syncing)top.scrollLeft=grid.scrollLeft});
+  const btns=id?document.querySelectorAll('.scrollBtn[data-grid="'+id+'"]'):[];
+  const updBtns=()=>{const max=grid.scrollWidth-grid.clientWidth;
+   btns.forEach(b=>b.classList.toggle("is-off",max<=1||(+b.dataset.dir<0?grid.scrollLeft<=1:grid.scrollLeft>=max-1)))};
+  btns.forEach(btn=>{const dir=+btn.dataset.dir;let holdTimer=null,raf=null,lastT=0,held=false;
+   const stopHold=()=>{if(holdTimer)clearTimeout(holdTimer);holdTimer=null;
+    if(raf)cancelAnimationFrame(raf);raf=null};
+   const step=t=>{if(!lastT)lastT=t;grid.scrollLeft+=dir*1000*(t-lastT)/1000;lastT=t;
+    const max=grid.scrollWidth-grid.clientWidth;
+    if(dir>0?grid.scrollLeft<max:grid.scrollLeft>0)raf=requestAnimationFrame(step);else stopHold()};
+   btn.addEventListener("pointerdown",e=>{if(e.button>0)return;held=false;lastT=0;stopHold();
+    holdTimer=setTimeout(()=>{held=true;raf=requestAnimationFrame(step)},350)});
+   ["pointerup","pointercancel","pointerleave"].forEach(ev=>btn.addEventListener(ev,stopHold));
+   btn.addEventListener("contextmenu",e=>e.preventDefault());
+   btn.addEventListener("click",()=>{if(held){held=false;return}
+    grid.scrollBy({left:dir*Math.max(280,grid.clientWidth*0.7),behavior:"smooth"})})});
+  updBtns();requestAnimationFrame(updBtns);
+  grid.onscroll=()=>{if(id)stGridScrollPos[id]={x:grid.scrollLeft,y:grid.scrollTop};updBtns();
+   if(top&&!syncing){syncing=true;top.scrollLeft=grid.scrollLeft;syncing=false}};
+  if(top)top.onscroll=()=>{if(syncing)return;syncing=true;grid.scrollLeft=top.scrollLeft;syncing=false};
+ });
+ if(!window._gridResizeBound){window._gridResizeBound=true;
+  window.addEventListener("resize",()=>document.querySelectorAll(".gridScroll").forEach(grid=>{
+   const top=grid.id?document.querySelector('.topScroll[data-for="'+grid.id+'"]'):null;
+   if(top&&top.firstElementChild){top.firstElementChild.style.width=grid.scrollWidth+"px";top.scrollLeft=grid.scrollLeft}}))}}
+function stNeedStaff(){return stStaffData.length?"":'<div class="card emptyState"><div class="emptyTitle">No staff yet</div><p class="muted">Add your first staff member in the Staff section to get started.</p></div>'}
+
+/* Staff */
+function stVStaff(){return `<div class="card"><h3 style="margin-top:0">Add Staff</h3><div class="grid">
+ <div><label>Name *</label><input id="stName" style="width:100%"></div>
+ <div><label>Designation</label><input id="stDes" style="width:100%"></div>
+ <div><label>Department</label><input id="stDep" style="width:100%"></div>
+ <div><label>Basic Salary (₹/month) *</label><input id="stBasic" type="number" min="0" style="width:100%"></div>
+ <div><label>Manual OT Rate (₹/hr, optional)</label><input id="stOT" type="number" min="0" style="width:100%"></div></div>
+ <button style="margin-top:14px" onclick="stAddStaff()">Add Staff</button></div>
+ <div class="card scroll"><h3 style="margin-top:0">Staff Master (${stStaffData.length})</h3>
+ <table><tr><th>Name</th><th>Designation</th><th>Department</th><th>Basic Salary</th><th>Manual OT Rate</th><th></th></tr>
+ ${stStaffData.map(s=>`<tr><td><input value="${esc(s.name)}" onchange="stUpdStaff('${s.id}','name',this.value)"></td>
+ <td><input value="${esc(s.designation||"")}" onchange="stUpdStaff('${s.id}','designation',this.value)"></td>
+ <td><input value="${esc(s.department||"")}" onchange="stUpdStaff('${s.id}','department',this.value)"></td>
+ <td><input type="number" value="${s.basic_salary}" style="width:110px" onchange="stUpdStaff('${s.id}','basic_salary',this.value)"></td>
+ <td><input type="number" value="${s.manual_ot_rate??""}" style="width:110px" onchange="stUpdStaff('${s.id}','manual_ot_rate',this.value)"></td>
+ <td><button class="danger small" onclick="stDelStaff('${s.id}')">Delete</button></td></tr>`).join("")}</table></div>`}
+async function stAddStaff(){const name=$("stName").value.trim();if(!name)return msg("Enter staff name.");
+ const{error}=await sb.from("staff").insert({name,designation:$("stDes").value.trim(),department:$("stDep").value.trim(),
+ basic_salary:num($("stBasic").value),manual_ot_rate:$("stOT").value?num($("stOT").value):null});
+ if(error)return msg(error.message);msg("Staff added.",1);stLoadAll()}
+async function stUpdStaff(id,f,v){const val=(f==="basic_salary")?num(v):(f==="manual_ot_rate"?(v?num(v):null):v);
+ const{error}=await sb.from("staff").update({[f]:val}).eq("id",id);if(error)return msg(error.message);
+ const s=stStaffData.find(x=>x.id===id);if(s)s[f]=val;msg("Saved.",1)}
+async function stDelStaff(id){if(!confirm("Delete this staff and their records?"))return;
+ const{error}=await sb.from("staff").delete().eq("id",id);if(error)return msg(error.message);stLoadAll()}
+
+/* Attendance */
+function stVAtt(){if(!stStaffData.length)return stNeedStaff();const D=stDaysInMonth();let head="<th>Staff</th>";
+ for(let d=1;d<=D;d++)head+=`<th class="center dayHead">${d}<span>${stDayName(d)}</span></th>`;
+ head+='<th class="center pinRight">Paid Days</th>';
+ const rows=stStaffData.map(s=>{let cells="";for(let d=1;d<=D;d++){const v=stAttData[s.id+"_"+d]||"";
+  cells+=`<td class="att ${v}"><select onchange="stSetAtt('${s.id}',${d},this.value,this)">
+  ${["","P","H","L","A","WO"].map(o=>`<option ${o===v?"selected":""}>${o}</option>`).join("")}</select></td>`}
+  return `<tr><td><b>${esc(s.name)}</b></td>${cells}<td class="center pinRight paidCell"><b>${stCalc(s).paid}</b></td></tr>`}).join("");
+ return `<div class="card"><h3 style="margin-top:0">Attendance</h3>
+ <p class="muted">P = Present (1), H = Half day (0.5), L = Paid leave (1), A = Absent, WO = Weekly off.</p>
+ <p class="muted scrollHint">◀ ▶ Buttons click cheythu sideways scroll cheyyu — press cheythu pidichaal continue scroll aavum. Thazhe pokanda.</p>
+ ${stGridNav("attGrid")}
+ <div class="scroll gridScroll" id="attGrid"><table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div></div>`}
+async function stSetAtt(id,d,v,el){const mk=stMonthKey(),prev=stAttData[id+"_"+d]||"";
+ if(!v){const{error}=await sb.from("attendance").delete().eq("staff_id",id).eq("month",mk).eq("day",d);
+  if(error){if(el)el.value=prev;return msg(error.message)}delete stAttData[id+"_"+d]}
+ else{const{error}=await sb.from("attendance").upsert({staff_id:id,month:mk,day:d,status:v},
+  {onConflict:"user_id,staff_id,month,day"});
+  if(error){if(el)el.value=prev;return msg(error.message)}stAttData[id+"_"+d]=v}
+ /* Update only this cell + Paid Days in place — no re-render, so scroll/focus never jump. */
+ if(el){const td=el.closest("td");if(td)td.className="att "+v;
+  const row=el.closest("tr"),cell=row?row.querySelector(".paidCell"):null,st=stStaffData.find(x=>x.id===id);
+  if(cell&&st)cell.innerHTML="<b>"+stCalc(st).paid+"</b>"}}
+
+/* Overtime */
+function stVOT(){if(!stStaffData.length)return stNeedStaff();const D=stDaysInMonth();let head="<th>Staff</th>";
+ for(let d=1;d<=D;d++)head+=`<th class="center dayHead">${d}<span>${stDayName(d)}</span></th>`;
+ head+='<th class="center pinRight">Total Hrs</th>';
+ const rows=stStaffData.map(s=>{let cells="";for(let d=1;d<=D;d++){const v=stOtData[s.id+"_"+d]??"";
+  cells+=`<td class="ot"><input type="number" min="0" step="0.5" value="${v}" onchange="stSetOT('${s.id}',${d},this.value,this)"></td>`}
+  return `<tr><td><b>${esc(s.name)}</b></td>${cells}<td class="center pinRight totalCell"><b>${stCalc(s).otHrs}</b></td></tr>`}).join("");
+ return `<div class="card"><h3 style="margin-top:0">Daily Overtime (hours)</h3>
+ <p class="muted scrollHint">◀ ▶ Buttons click cheythu sideways scroll cheyyu — press cheythu pidichaal continue scroll aavum. Thazhe pokanda.</p>
+ ${stGridNav("otGrid")}
+ <div class="scroll gridScroll" id="otGrid"><table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div></div>`}
+async function stSetOT(id,d,v,el){const mk=stMonthKey(),h=num(v),prev=stOtData[id+"_"+d]??"";
+ if(!h){const{error}=await sb.from("overtime").delete().eq("staff_id",id).eq("month",mk).eq("day",d);
+  if(error){if(el)el.value=prev;return msg(error.message)}delete stOtData[id+"_"+d];if(el)el.value=""}
+ else{const{error}=await sb.from("overtime").upsert({staff_id:id,month:mk,day:d,hours:h},
+  {onConflict:"user_id,staff_id,month,day"});
+  if(error){if(el)el.value=prev;return msg(error.message)}stOtData[id+"_"+d]=h}
+ /* Update only Total Hrs in place — no re-render, so scroll/focus never jump. */
+ if(el){const row=el.closest("tr"),cell=row?row.querySelector(".totalCell"):null,st=stStaffData.find(x=>x.id===id);
+  if(cell&&st)cell.innerHTML="<b>"+stCalc(st).otHrs+"</b>"}}
+
+/* Advances */
+function stVAdv(){if(!stStaffData.length)return stNeedStaff();
+ const opts=stStaffData.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join("");
+ const rows=stAdvances.map(a=>`<tr><td>${esc(a.advance_date||"")}</td><td>${esc(stStaffName(a.staff_id))}</td>
+ <td class="right">${money(a.amount)}</td><td>${esc(a.note||"")}</td>
+ <td><button class="danger small" onclick="stDelAdv('${a.id}')">Delete</button></td></tr>`).join("");
+ const totals=stStaffData.map(s=>{const c=stCalc(s);return c.adv?`<tr><td>${esc(s.name)}</td><td class="right"><b>${money(c.adv)}</b></td></tr>`:""}).join("");
+ return `<div class="card"><h3 style="margin-top:0">Add Advance</h3><div class="grid">
+ <div><label>Staff</label><select id="adStaff" style="width:100%">${opts}</select></div>
+ <div><label>Date</label><input id="adDate" type="date" style="width:100%"></div>
+ <div><label>Amount (₹)</label><input id="adAmt" type="number" min="0" style="width:100%"></div>
+ <div><label>Note</label><input id="adNote" style="width:100%"></div></div>
+ <button style="margin-top:14px" onclick="stAddAdv()">Add Advance</button></div>
+ <div class="card scroll"><h3 style="margin-top:0">Advances this month</h3>
+ <table><tr><th>Date</th><th>Staff</th><th class="right">Amount</th><th>Note</th><th></th></tr>${rows||'<tr><td colspan="5" class="muted">No stAdvances.</td></tr>'}</table>
+ ${totals?`<h4>Staff-wise total</h4><table>${totals}</table>`:""}</div>`}
+async function stAddAdv(){const amt=num($("adAmt").value);if(!amt)return msg("Enter advance amount.");
+ const{error}=await sb.from("advances").insert({staff_id:$("adStaff").value,month:stMonthKey(),
+ advance_date:$("adDate").value||null,amount:amt,note:$("adNote").value.trim()});
+ if(error)return msg(error.message);msg("Advance added.",1);stLoadMonth()}
+async function stDelAdv(id){const{error}=await sb.from("advances").delete().eq("id",id);
+ if(error)return msg(error.message);stLoadMonth()}
+
+/* Salary */
+function stVSalary(){if(!stStaffData.length)return stNeedStaff();
+ const rows=stStaffData.map(s=>{const c=stCalc(s),a=stAdjData[s.id]||{};
+ return `<tr><td><b>${esc(s.name)}</b><br><span class="muted">${esc(s.designation||"")} ${esc(s.department||"")}</span></td>
+ <td class="right">${money(c.basic)}</td><td class="center">${c.paid}</td><td class="right">${money(c.earned)}</td>
+ <td class="center">${c.otHrs} × ${money(c.rate)}</td><td class="right">${money(c.otAmt)}</td>
+ <td><input type="number" min="0" value="${a.bonus??""}" style="width:95px" onchange="stSetAdj('${s.id}','bonus',this.value)"></td>
+ <td class="right">${money(c.gross)}</td><td class="right">${money(c.adv)}</td>
+ <td><input type="number" min="0" value="${a.other_deduction??""}" style="width:95px" onchange="stSetAdj('${s.id}','other_deduction',this.value)"></td>
+ <td class="right"><b>${money(c.net)}</b></td></tr>`}).join("");
+ return `<div class="card scroll"><h3 style="margin-top:0">Salary Summary</h3>
+ <table><tr><th>Staff</th><th class="right">Basic</th><th>Paid Days</th><th class="right">Earned Basic</th>
+ <th>OT Hrs × Rate</th><th class="right">OT Amount</th><th>Bonus (₹)</th><th class="right">Gross</th>
+ <th class="right">Advances</th><th>Other Deduction (₹)</th><th class="right">Net Payable</th></tr>${rows}</table></div>`}
+async function stSetAdj(id,f,v){const cur=stAdjData[id]||{bonus:0,other_deduction:0};
+ const row={staff_id:id,month:stMonthKey(),bonus:num(cur.bonus),other_deduction:num(cur.other_deduction)};row[f]=num(v);
+ const{error}=await sb.from("adjustments").upsert(row,{onConflict:"user_id,staff_id,month"});
+ if(error)return msg(error.message);stAdjData[id]=row;render()}
+
+/* Total Payable */
+function stVTotal(){if(!stStaffData.length)return stNeedStaff();let grand=0;
+ const rows=stStaffData.map(s=>{const c=stCalc(s);grand+=c.net;const p=stPayData[s.id]||{status:"Pending",paid_date:""};
+ return `<tr><td><b>${esc(s.name)}</b></td><td class="right">${money(c.gross)}</td>
+ <td class="right">${money(c.adv+c.ded)}</td><td class="right"><b>${money(c.net)}</b></td>
+ <td><select onchange="stSetPay('${s.id}','status',this.value)">
+ ${["Pending","Paid"].map(o=>`<option ${o===p.status?"selected":""}>${o}</option>`).join("")}</select></td>
+ <td><input type="date" value="${p.paid_date||""}" onchange="stSetPay('${s.id}','paid_date',this.value)"></td></tr>`}).join("");
+ return `<div class="card scroll"><h3 style="margin-top:0">Total Payable</h3>
+ <table><tr><th>Staff</th><th class="right">Gross</th><th class="right">Deductions</th>
+ <th class="right">Net Payable</th><th>Status</th><th>Paid Date</th></tr>${rows}
+ <tr><td colspan="3" class="right"><b>GRAND TOTAL</b></td><td class="right big">${money(grand)}</td><td colspan="2"></td></tr></table></div>`}
+async function stSetPay(id,f,v){const cur=stPayData[id]||{status:"Pending",paid_date:null};
+ const row={staff_id:id,month:stMonthKey(),status:cur.status,paid_date:cur.paid_date||null};
+ row[f]=f==="paid_date"?(v||null):v;
+ const{error}=await sb.from("payments").upsert(row,{onConflict:"user_id,staff_id,month"});
+ if(error)return msg(error.message);stPayData[id]=row;msg("Saved.",1)}
+
+/* Payslip */
+function stWords(n){n=Math.round(Math.abs(n));if(!n)return "Zero";
+ const a=["","One","Two","Three","Four","Five","Six","Seven","Eight","Nine","Ten","Eleven","Twelve","Thirteen","Fourteen","Fifteen","Sixteen","Seventeen","Eighteen","Nineteen"];
+ const b=["","","Twenty","Thirty","Forty","Fifty","Sixty","Seventy","Eighty","Ninety"];
+ const two=x=>x<20?a[x]:b[Math.floor(x/10)]+(x%10?" "+a[x%10]:"");
+ const three=x=>(Math.floor(x/100)?a[Math.floor(x/100)]+" Hundred"+(x%100?" ":""):"")+(x%100?two(x%100):"");
+ let out="";const cr=Math.floor(n/1e7),lk=Math.floor(n/1e5)%100,th=Math.floor(n/1e3)%100,rest=n%1000;
+ if(cr)out+=three(cr)+" Crore ";if(lk)out+=two(lk)+" Lakh ";if(th)out+=two(th)+" Thousand ";
+ if(rest)out+=three(rest);return out.trim()}
+function stVPayslip(){if(!stStaffData.length)return stNeedStaff();
+ if(!stStaffData.find(s=>s.id===stPayslipStaffId))stPayslipStaffId=stStaffData[0].id;
+ const s=stStaffData.find(x=>x.id===stPayslipStaffId),c=stCalc(s),p=stPayData[s.id]||{status:"Pending"};
+ const mn=$("selMonth").selectedOptions[0].text+" "+$("selYear").value;
+ return `<div class="card actionCard"><label>Select staff</label>
+ <select onchange="stPayslipStaffId=this.value;render()">${stStaffData.map(x=>`<option value="${x.id}" ${x.id===s.id?"selected":""}>${esc(x.name)}</option>`).join("")}</select>
+ ${stShareBtns('payslip','print-stpayslip','Print / Export PDF (A4)')}</div>
+ <div id="stPayslip">
+ <div class="psHead"><div class="psBrand"><img src="logo-black.png" alt="DEPTO">
+ <div class="psCompany">${esc(stSettingsData.company_name||"DEPTO DESIGNS")}</div></div>
+ <div class="psMonth"><div class="psMonthLabel">Payslip For the Month</div>
+ <div class="psMonthValue">${mn}</div></div></div>
+ <div class="psSummary"><div>
+ <p class="psSummaryTitle">Employee Summary</p>
+ <div class="psRow"><span class="k">Employee Name</span><span class="colon">:</span><span class="v">${esc(s.name)}</span></div>
+ <div class="psRow"><span class="k">Designation</span><span class="colon">:</span><span class="v">${esc(s.designation||"—")}</span></div>
+ <div class="psRow"><span class="k">Department</span><span class="colon">:</span><span class="v">${esc(s.department||"—")}</span></div>
+ <div class="psRow"><span class="k">Pay Period</span><span class="colon">:</span><span class="v">${mn}</span></div>
+ <div class="psRow"><span class="k">Pay Date</span><span class="colon">:</span><span class="v">${p.status==="Paid"&&p.paid_date?esc(p.paid_date.split("-").reverse().join("/")):"—"}</span></div>
+ <div class="psRow"><span class="k">Payment Status</span><span class="colon">:</span><span class="v">${esc(p.status)}</span></div>
+ <div class="psRow"><span class="k">Basic Salary</span><span class="colon">:</span><span class="v">${money(c.basic)}</span></div>
+ <div class="psRow"><span class="k">Working Days</span><span class="colon">:</span><span class="v">${stSettingsData.working_days}</span></div>
+ <div class="psRow"><span class="k">Present Days</span><span class="colon">:</span><span class="v">${c.present}${c.half?" (+ "+c.half+" half day"+(c.half>1?"s":"")+")":""}</span></div>
+ <div class="psRow"><span class="k">Paid Leave</span><span class="colon">:</span><span class="v">${c.leave}</span></div>
+ <div class="psRow"><span class="k">Overtime Hours</span><span class="colon">:</span><span class="v">${c.otHrs}</span></div>
+ </div>
+ <div class="psNetCard"><div class="psNetTop">
+ <div class="psNetAmount">${money(c.net)}</div>
+ <div class="psNetLabel">Employee Net Pay</div></div>
+ <div class="psNetRows">
+ <div class="psRow"><span class="k">Paid Days</span><span class="colon">:</span><span class="v">${c.paid}</span></div>
+ <div class="psRow"><span class="k">Absent (LOP) Days</span><span class="colon">:</span><span class="v">${c.absent}</span></div>
+ </div></div></div>
+ <hr class="psDash">
+ <div class="psCols">
+ <div class="psCol"><div class="psColHead"><span>Earnings</span><span>Amount</span></div>
+ <div class="psLine"><span>Earned Basic</span><span class="amt">${money(c.earned)}</span></div>
+ <div class="psLine"><span>Overtime${c.otHrs?`<span class="sub">${c.otHrs} hrs × ${money(c.rate)}</span>`:""}</span><span class="amt">${money(c.otAmt)}</span></div>
+ <div class="psLine"><span>Bonus</span><span class="amt">${c.bonus?money(c.bonus):"—"}</span></div>
+ <div class="psColFoot"><span>Gross Earnings</span><span class="amt">${money(c.gross)}</span></div></div>
+ <div class="psCol"><div class="psColHead"><span>Deductions</span><span>Amount</span></div>
+ <div class="psLine"><span>Advance</span><span class="amt">${money(c.adv)}</span></div>
+ <div class="psLine"><span>Other Deduction</span><span class="amt">${money(c.ded)}</span></div>
+ <div class="psColFoot"><span>Total Deductions</span><span class="amt">${money(c.adv+c.ded)}</span></div></div>
+ </div>
+ <div class="psTotalBar"><div class="psTotalText"><b>Total Net Payable</b>
+ <span>Gross Earnings - Total Deductions</span></div>
+ <div class="psTotalAmt">${money(c.net)}</div></div>
+ <p class="psWords"><span>Amount In Words :</span> Indian Rupee ${stWords(c.net)} Only</p>
+ <div class="psFoot">-- This is a computer generated payslip; therefore, a signature is not required. --</div>
+ </div>`}
+
+
+
+/* ---------- Share reports: Mail / WhatsApp ---------- */
+function stMonthName(){return $("selMonth").selectedOptions[0].text+" "+$("selYear").value}
+function stShareBtns(kind,printCls,printLabel){
+ return `<div class="shareBtns">
+ <button onclick="stPrintArea('${printCls}')">🖨 ${printLabel}</button>
+ <button class="mailBtn" onclick="stSendPdfShare('${kind}','mail',this)" title="Send this report as a PDF by Mail">✉️ Send to Mail (PDF)</button>
+ <button class="waBtn" onclick="stSendPdfShare('${kind}','whatsapp',this)" title="Send this report as a PDF by WhatsApp">💬 Send to WhatsApp (PDF)</button>
+ </div>
+ <p class="shareNote">Mail / WhatsApp-il Export PDF-il varunna athe PDF thanne ayakkum. Phone-il share sheet-il ninnu Mail / WhatsApp select cheythaal PDF attach aayi pokum.</p>`}
+function stShareText(kind){
+ const co=stSettingsData.company_name||"DEPTO DESIGNS",mn=stMonthName();
+ if(kind==="payslip"){
+  const st=stStaffData.find(x=>x.id===stPayslipStaffId)||stStaffData[0],c=stCalc(st),p=stPayData[st.id]||{status:"Pending"};
+  const subject=`Payslip — ${st.name} — ${mn} — ${co}`;
+  const body=[co,`Payslip — ${mn}`,"",
+   `Name: ${st.name}`,
+   `Designation: ${st.designation||"—"}${st.department?" · "+st.department:""}`,
+   `Status: ${p.status}${p.paid_date?" ("+p.paid_date+")":""}`,
+   `Basic Salary: ${money(c.basic)}`,
+   `Working / Paid Days: ${stSettingsData.working_days} / ${c.paid}`,
+   `Present / Half / Leave / Absent: ${c.present} / ${c.half} / ${c.leave} / ${c.absent}`,
+   `OT Hours: ${c.otHrs} × ${money(c.rate)}`,"",
+   "Earnings:",
+   `Earned Basic: ${money(c.earned)}`,
+   `Overtime Amount: ${money(c.otAmt)}`,
+   `Bonus: ${money(c.bonus)}`,
+   `Gross Salary: ${money(c.gross)}`,"",
+   "Deductions:",
+   `Advances: ${money(c.adv)}`,
+   `Other Deduction: ${money(c.ded)}`,"",
+   `NET PAYABLE: ${money(c.net)}`,
+   `Amount in words: Rupees ${stWords(c.net)} Only`].join("\n");
+  return{subject,body}}
+ if(kind==="salary"){
+  let T={net:0,adv:0,bonus:0,earned:0,otAmt:0,ded:0};
+  const lines=stStaffData.map((st,i)=>{const c=stCalc(st),p=stPayData[st.id]||{status:"Pending"};
+   T.net+=c.net;T.adv+=c.adv;T.bonus+=c.bonus;T.earned+=c.earned;T.otAmt+=c.otAmt;T.ded+=c.ded;
+   return `${i+1}. ${st.name}${st.designation?" ("+st.designation+")":""} — Paid Days: ${c.paid}, OT: ${c.otHrs} hrs, Earned: ${money(c.earned)}, OT Amt: ${money(c.otAmt)}, Bonus: ${money(c.bonus)}, Advance: ${money(c.adv)}, Deduction: ${money(c.ded)}, Net Payable: ${money(c.net)} [${p.status}]`});
+  const subject=`Monthly Total Salary Report — ${mn} — ${co}`;
+  const body=[co,`Monthly Total Salary Report — ${mn}`,`Total Staff: ${stStaffData.length}`,"",
+   ...lines,"",
+   `GRAND TOTAL Net Payable: ${money(T.net)}`,
+   `Total Earned Basic: ${money(T.earned)} | Total OT Amount: ${money(T.otAmt)} | Total Bonus: ${money(T.bonus)}`,
+   `Total Advances: ${money(T.adv)} | Total Other Deduction: ${money(T.ded)}`,
+   `Total in words: Rupees ${stWords(T.net)} Only`].join("\n");
+  return{subject,body}}
+ if(kind==="attendance"){
+  let T={present:0,half:0,leave:0,absent:0,wo:0,paid:0};
+  const lines=stStaffData.map((st,i)=>{const c=stCalc(st);
+   T.present+=c.present;T.half+=c.half;T.leave+=c.leave;T.absent+=c.absent;T.wo+=c.wo;T.paid+=c.paid;
+   return `${i+1}. ${st.name}${st.designation?" ("+st.designation+")":""} — Present: ${c.present}, Half: ${c.half}, Leave: ${c.leave}, Absent: ${c.absent}, Weekly Off: ${c.wo}, Paid Days: ${c.paid}`});
+  const wd=num(stSettingsData.working_days)||26;
+  const avg=stStaffData.length?Math.min(100,T.paid/(stStaffData.length*wd)*100):0;
+  const subject=`Monthly Attendance Report — ${mn} — ${co}`;
+  const body=[co,`Monthly Attendance Report — ${mn}`,`Total Staff: ${stStaffData.length}`,"",
+   ...lines,"",
+   `TOTAL — Present: ${T.present}, Half: ${T.half}, Leave: ${T.leave}, Absent: ${T.absent}, Weekly Off: ${T.wo}, Paid Days: ${T.paid}`,
+   `Average Attendance: ${avg.toFixed(1)}% (paid days vs ${wd} working days)`].join("\n");
+  return{subject,body}}
+ /* staff list */
+ const today=new Date().toLocaleDateString("en-IN",{day:"numeric",month:"long",year:"numeric"});
+ let totBasic=0;
+ const lines=stStaffData.map((st,i)=>{totBasic+=num(st.basic_salary);
+  return `${i+1}. ${st.name} — ${st.designation||"—"}${st.department?", "+st.department:""} — Basic: ${money(st.basic_salary)}/month — OT Rate: ${st.manual_ot_rate?money(st.manual_ot_rate)+" / hr":"Auto"} — ${st.active===false?"Inactive":"Active"}`});
+ const subject=`Current Total Staff List — ${co}`;
+ const body=[co,`Current Total Staff List — as on ${today}`,`Total Staff: ${stStaffData.length}`,"",
+  ...lines,"",
+  `Total Basic Salary: ${money(totBasic)} per month`].join("\n");
+ return{subject,body}}
+/* ----- Send the actual PDF (same report as Export as PDF) ----- */
+const ST_PDF_META={
+ payslip:{el:"stPayslip",orientation:"portrait",width:794,margin:12},
+ salary:{el:"stReport",orientation:"landscape",width:1123,margin:10},
+ attendance:{el:"stAttReport",orientation:"landscape",width:1400,margin:10},
+ stafflist:{el:"stStaffList",orientation:"portrait",width:794,margin:12}};
+function stPdfFileName(subject){
+ return (subject||"DEPTO-Report").replace(/[\\/:*?"<>|]+/g,"-").replace(/\s+/g,"-").slice(0,90)+".pdf"}
+async function stMakeReportPdf(kind,subject){
+ if(!window.html2canvas||!window.jspdf)throw new Error("PDF library still loading — kurachu kazhinju veendum try cheyyu.");
+ const meta=ST_PDF_META[kind],src=$(meta.el);
+ if(!src)throw new Error("Report ready alla — page refresh cheythu veendum try cheyyu.");
+ const clone=src.cloneNode(true);
+ clone.removeAttribute("id");clone.id=meta.el;clone.classList.add("pdfClone");
+ clone.style.width=meta.width+"px";clone.style.maxWidth="none";
+ document.body.appendChild(clone);
+ try{
+  /* wait for the logo (and any image) so it is inside the PDF */
+  await Promise.all([...clone.querySelectorAll("img")].map(img=>
+   img.complete?Promise.resolve():new Promise(r=>{img.onload=img.onerror=r})));
+  await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+  const canvas=await html2canvas(clone,{scale:2,backgroundColor:"#ffffff",
+   useCORS:true,logging:false,windowWidth:meta.width+40,width:meta.width,
+   height:clone.scrollHeight});
+  const {jsPDF}=window.jspdf;
+  const pdf=new jsPDF({orientation:meta.orientation,unit:"mm",format:"a4",compress:true});
+  const pageW=pdf.internal.pageSize.getWidth(),pageH=pdf.internal.pageSize.getHeight();
+  const imgW=pageW-meta.margin*2;
+  const pageImgH=pageH-meta.margin*2;
+  /* slice the rendered report into A4 pages (multi-page when needed) */
+  const pxPerMm=canvas.width/imgW;
+  const sliceH=Math.floor(pageImgH*pxPerMm);
+  let y=0,page=0;
+  while(y<canvas.height){
+   const h=Math.min(sliceH,canvas.height-y);
+   const slice=document.createElement("canvas");slice.width=canvas.width;slice.height=h;
+   const ctx=slice.getContext("2d");ctx.fillStyle="#ffffff";
+   ctx.fillRect(0,0,slice.width,slice.height);
+   ctx.drawImage(canvas,0,y,canvas.width,h,0,0,canvas.width,h);
+   if(page>0)pdf.addPage();
+   pdf.addImage(slice.toDataURL("image/jpeg",0.92),"JPEG",meta.margin,meta.margin,imgW,h/pxPerMm);
+   y+=h;page++}
+  const blob=pdf.output("blob");
+  return new File([blob],stPdfFileName(subject),{type:"application/pdf"});
+ }finally{clone.remove()}}
+function stCanSharePdfFile(){
+ try{return !!(navigator.share&&navigator.canShare&&
+  navigator.canShare({files:[new File(["x"],"x.pdf",{type:"application/pdf"})]}))}
+ catch(e){return false}}
+function stDownloadPdf(file){
+ const url=URL.createObjectURL(file),a=document.createElement("a");
+ a.href=url;a.download=file.name;document.body.appendChild(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),4000)}
+let stPdfBusy=false;
+async function stSendPdfShare(kind,channel,btn){
+ if(stPdfBusy)return;stPdfBusy=true;
+ const{subject,body}=stShareText(kind);
+ const label=btn?btn.innerHTML:"";
+ const shareSupported=stCanSharePdfFile();
+ /* Open the WhatsApp tab now (before async PDF work) so popup blockers allow it on desktop fallback */
+ let waWin=null;
+ if(!shareSupported&&channel==="whatsapp"){try{waWin=window.open("","_blank")}catch(e){}}
+ if(btn){btn.disabled=true;btn.textContent="⏳ Preparing PDF…"}
+ try{
+  const file=await stMakeReportPdf(kind,subject);
+  const shortText=subject+"\n\nPDF attached aanu — "+file.name;
+  if(shareSupported){
+   try{
+    await navigator.share({files:[file],title:subject,text:shortText});
+    msg("PDF share cheythu ✅",1);return;
+   }catch(e){
+    if(e&&e.name==="AbortError"){msg("Share cancel cheythu.");return}
+    /* fall through to download fallback below */
+   }
+  }
+  /* Desktop / unsupported fallback: download the PDF, then open Mail / WhatsApp to attach it */
+  stDownloadPdf(file);
+  msg("PDF download aayi ✅ — ippo open aavunna "+(channel==="mail"?"Mail":"WhatsApp")+
+      "-il downloaded PDF attach cheythu send cheyyu.",1);
+  const attachNote="\n\n(PDF file download aayittundu: "+file.name+" — ee message-inoppam attach cheyyuka.)";
+  if(channel==="mail"){
+   setTimeout(()=>{window.location.href="mailto:?subject="+encodeURIComponent(subject)+
+    "&body="+encodeURIComponent(body+attachNote)},700);
+  }else{
+   const url="https://wa.me/?text="+encodeURIComponent("*"+subject+"*\n\n"+body+attachNote);
+   if(waWin&&!waWin.closed)waWin.location.href=url;else window.open(url,"_blank");
+  }
+ }catch(e){
+  if(waWin&&!waWin.closed)waWin.close();
+  msg("PDF undakkan pattiyilla: "+(e&&e.message?e.message:e)+
+      " — Print / Export PDF use cheyyu.");
+ }finally{
+  stPdfBusy=false;
+  if(btn){btn.disabled=false;btn.innerHTML=label}
+ }}
+
+/* Monthly Total Salary Report */
+function stPrintArea(cls){document.body.classList.remove("print-stpayslip","print-streport","print-ststafflist","print-stattreport");
+ document.body.classList.add(cls);window.print();
+ setTimeout(()=>document.body.classList.remove(cls),500)}
+function stVReport(){if(!stStaffData.length)return stNeedStaff();
+ const mn=$("selMonth").selectedOptions[0].text+" "+$("selYear").value;
+ let T={paid:0,otHrs:0,earned:0,otAmt:0,bonus:0,adv:0,ded:0,net:0};
+ const rows=stStaffData.map((s,i)=>{const c=stCalc(s),p=stPayData[s.id]||{status:"Pending"};
+  T.paid+=c.paid;T.otHrs+=c.otHrs;T.earned+=c.earned;T.otAmt+=c.otAmt;T.bonus+=c.bonus;
+  T.adv+=c.adv;T.ded+=c.ded;T.net+=c.net;
+  return `<tr><td>${i+1}</td><td><b>${esc(s.name)}</b></td>
+  <td>${esc(s.designation||"—")}<br><span class="muted">${esc(s.department||"")}</span></td>
+  <td class="center">${c.paid}</td><td class="center">${c.otHrs}</td>
+  <td class="right">${money(c.earned)}</td><td class="right">${money(c.otAmt)}</td>
+  <td class="right">${money(c.bonus)}</td><td class="right">${money(c.adv)}</td>
+  <td class="right">${money(c.ded)}</td><td class="right"><b>${money(c.net)}</b></td>
+  <td>${esc(p.status)}${p.paid_date?"<br><span class='muted'>"+esc(p.paid_date)+"</span>":""}</td></tr>`}).join("");
+ return `<div class="card"><h3 style="margin-top:0">Monthly Total Salary Report</h3>
+ <p class="muted">Full salary report for ${mn} — all staff, with grand totals. Print / Export as PDF, or send the same PDF by Mail / WhatsApp.</p>
+ ${stShareBtns('salary','print-streport','Print / Export PDF')}</div>
+ <div id="stReport"><div class="rlogo"><img src="logo-black.png" alt="DEPTO"></div>
+ <h2>${esc(stSettingsData.company_name||"DEPTO DESIGNS")}</h2>
+ <h3>Monthly Total Salary Report — ${mn}</h3>
+ <div class="scroll"><table><tr><th>#</th><th>Staff</th><th>Designation / Department</th>
+ <th class="center">Paid Days</th><th class="center">OT Hrs</th><th class="right">Earned Basic</th>
+ <th class="right">OT Amount</th><th class="right">Bonus</th><th class="right">Advances</th>
+ <th class="right">Other Deduction</th><th class="right">Net Payable</th><th>Status</th></tr>
+ ${rows}
+ <tr class="tot"><td colspan="3" class="right">GRAND TOTAL</td><td class="center">${T.paid}</td>
+ <td class="center">${T.otHrs}</td><td class="right">${money(T.earned)}</td>
+ <td class="right">${money(T.otAmt)}</td><td class="right">${money(T.bonus)}</td>
+ <td class="right">${money(T.adv)}</td><td class="right">${money(T.ded)}</td>
+ <td class="right">${money(T.net)}</td><td></td></tr></table></div>
+ <p style="margin-top:14px"><b>Total Net Payable in stWords:</b> Rupees ${stWords(T.net)} Only</p>
+ <div class="sig"><span>Prepared by</span><span>Authorised Signature</span></div></div>`}
+
+
+/* Monthly Attendance Report */
+function stVAttReport(){if(!stStaffData.length)return stNeedStaff();
+ const mn=$("selMonth").selectedOptions[0].text+" "+$("selYear").value,D=stDaysInMonth();
+ let head='<th class="staffCell">Staff</th>';
+ for(let d=1;d<=D;d++)head+=`<th class="dayHead">${d}<span>${stDayName(d)}</span></th>`;
+ head+='<th title="Present">P</th><th title="Half day">H</th><th title="Paid Leave">L</th><th title="Absent">A</th><th title="Weekly Off">WO</th><th>Paid Days</th>';
+ let T={present:0,half:0,leave:0,absent:0,wo:0,paid:0};
+ const rows=stStaffData.map(s=>{const c=stCalc(s);
+  T.present+=c.present;T.half+=c.half;T.leave+=c.leave;T.absent+=c.absent;T.wo+=c.wo;T.paid+=c.paid;
+  let cells="";for(let d=1;d<=D;d++){const v=stAttData[s.id+"_"+d]||"";
+   cells+=`<td class="dayCell ${v}">${v||"·"}</td>`}
+  return `<tr><td class="staffCell"><b>${esc(s.name)}</b><br><span class="muted">${esc(s.designation||"—")}${s.department?" · "+esc(s.department):""}</span></td>
+  ${cells}<td><b>${c.present}</b></td><td>${c.half}</td><td>${c.leave}</td>
+  <td class="${c.absent?"A":""}"><b>${c.absent}</b></td><td>${c.wo}</td><td><b>${c.paid}</b></td></tr>`}).join("");
+ const wd=num(stSettingsData.working_days)||26;
+ const avg=stStaffData.length?Math.min(100,T.paid/(stStaffData.length*wd)*100):0;
+ return `<div class="card"><h3 style="margin-top:0">Monthly Attendance Report</h3>
+ <p class="muted">Day-by-day attendance for ${mn} — all staff, with summary counts. Print / Export as PDF, or send the same PDF by Mail / WhatsApp.</p>
+ ${stShareBtns('attendance','print-stattreport','Print / Export PDF')}</div>
+ <div id="stAttReport"><div class="rlogo"><img src="logo-black.png" alt="DEPTO"></div>
+ <h2>${esc(stSettingsData.company_name||"DEPTO DESIGNS")}</h2>
+ <h3>Monthly Attendance Report — ${mn}</h3>
+ ${stGridNav("attReportGrid")}
+ <div class="scroll gridScroll" id="attReportGrid"><table><thead><tr>${head}</tr></thead><tbody>
+ ${rows}
+ <tr class="tot"><td class="staffCell right">TOTAL — ${stStaffData.length} Staff</td><td colspan="${D}"></td>
+ <td>${T.present}</td><td>${T.half}</td><td>${T.leave}</td><td>${T.absent}</td><td>${T.wo}</td><td>${T.paid}</td></tr>
+ </tbody></table></div>
+ <p class="legend"><b>P</b> = Present &nbsp; <b>H</b> = Half day &nbsp; <b>L</b> = Paid Leave &nbsp; <b>A</b> = Absent &nbsp; <b>WO</b> = Weekly Off</p>
+ <p style="margin-top:12px"><b>Total Staff:</b> ${stStaffData.length} &nbsp;|&nbsp;
+ <b>Total Paid Days:</b> ${T.paid} &nbsp;|&nbsp;
+ <b>Total Absent:</b> ${T.absent} &nbsp;|&nbsp;
+ <b>Average Attendance:</b> ${avg.toFixed(1)}% <span class="muted">(paid days vs ${wd} working days)</span></p>
+ <div class="sig"><span>Prepared by</span><span>Authorised Signature</span></div></div>`}
+
+/* Current Total Staff List Report */
+function stVStaffList(){if(!stStaffData.length)return stNeedStaff();
+ const today=new Date().toLocaleDateString("en-IN",{day:"numeric",month:"long",year:"numeric"});
+ let totBasic=0;
+ const rows=stStaffData.map((s,i)=>{totBasic+=num(s.basic_salary);
+  return `<tr><td>${i+1}</td><td><b>${esc(s.name)}</b></td>
+  <td>${esc(s.designation||"—")}</td><td>${esc(s.department||"—")}</td>
+  <td class="right">${money(s.basic_salary)}</td>
+  <td class="right">${s.manual_ot_rate?money(s.manual_ot_rate)+" / hr":"Auto"}</td>
+  <td>${s.active===false?"Inactive":"Active"}</td></tr>`}).join("");
+ return `<div class="card"><h3 style="margin-top:0">Current Total Staff List</h3>
+ <p class="muted">All current staff with designation, department and basic salary. Print / Export as PDF, or send the same PDF by Mail / WhatsApp.</p>
+ ${stShareBtns('stafflist','print-ststafflist','Print / Export PDF')}</div>
+ <div id="stStaffList"><div class="rlogo"><img src="logo-black.png" alt="DEPTO"></div>
+ <h2>${esc(stSettingsData.company_name||"DEPTO DESIGNS")}</h2>
+ <h3>Current Total Staff List — as on ${today}</h3>
+ <div class="scroll"><table><tr><th>#</th><th>Staff Name</th><th>Designation</th><th>Department</th>
+ <th class="right">Basic Salary (₹/month)</th><th class="right">OT Rate</th><th>Status</th></tr>
+ ${rows}
+ <tr class="tot"><td colspan="4" class="right">TOTAL — ${stStaffData.length} Staff</td>
+ <td class="right">${money(totBasic)}</td><td colspan="2"></td></tr></table></div>
+ <p style="margin-top:14px"><b>Total Staff:</b> ${stStaffData.length} &nbsp;|&nbsp;
+ <b>Total Basic Salary:</b> ${money(totBasic)} per month</p>
+ <div class="sig"><span>Prepared by</span><span>Authorised Signature</span></div></div>`}
+
+
+/* ---------- Bulk Excel Import (optional, month-wise) ---------- */
+let stImpData=null;
+function stVImport(){const mn=$("selMonth").selectedOptions[0].text+" "+$("selYear").value;
+ return `<div class="card"><h3 style="margin-top:0">Bulk Import from Excel <span class="muted" style="font-size:12px;font-weight:600">(OPTIONAL)</span></h3>
+ <p class="muted">Missed many days of entries? Fill the sample Excel file and import everything together for
+ <b>${mn}</b>. Change Month / Year above to import into a different month. Existing entries for the same
+ staff and day will be <b>updated</b>. Nothing changes until you preview and press Import.</p>
+ <div style="display:flex;flex-wrap:wrap;gap:10px;margin:14px 0">
+ <button onclick="stDownloadSample()">⬇ Download Sample Excel</button></div>
+ <label class="filePick"><b>Choose Excel file</b><br><span class="muted">.xlsx / .xls / .csv — tap to select</span>
+ <input type="file" id="impFile" accept=".xlsx,.xls,.csv" onchange="stPreviewImport(this)"></label>
+ <div id="impPreview" style="margin-top:16px"></div>
+ <div id="impResult" style="margin-top:14px"></div></div>`}
+
+function stDownloadSample(){if(!window.XLSX)return msg("Excel library still loading — try again in a moment.");
+ const mn=$("selMonth").selectedOptions[0].text+" "+$("selYear").value,D=stDaysInMonth();
+ const wb=XLSX.utils.book_new();
+ const days=Array.from({length:31},(_,i)=>i+1);
+ const add=(name,rows,widths)=>{const ws=XLSX.utils.aoa_to_sheet(rows);
+  ws["!cols"]=widths.map(w=>({wch:w}));XLSX.utils.book_append_sheet(wb,ws,name)};
+ add("Instructions",[
+  ["DEPTO DESIGNS — Bulk Import Sample"],
+  ["Import month (selected in app):",mn],
+  [],
+  ["HOW TO USE"],
+  ["1. Fill only the sheets you need. Delete example rows, or replace them with real data."],
+  ["2. Staff names must match exactly across sheets (spelling). New names in the Staff sheet will be created."],
+  ["3. Attendance codes: P = Present, H = Half day, L = Paid leave, A = Absent, WO = Weekly off. Leave blank = no entry."],
+  ["4. Overtime: enter hours per day (e.g. 2 or 1.5). Leave blank or 0 = no overtime."],
+  ["5. Advances: one row per advance. Date format YYYY-MM-DD."],
+  ["6. Existing entries for the same staff + day (this month) will be UPDATED with the imported values."],
+  ["7. In the app: Bulk Import (in the Menu) → choose this file → check preview → press Import."],
+  ["Note: This sample was generated for "+mn+" ("+D+" days). Day columns beyond the month are ignored on import."]
+ ],[110,30]);
+ add("Staff",[["Name","Designation","Department","Basic Salary","Manual OT Rate"],
+  ["Example Staff 1","Designer","Interior",30000,""],
+  ["Example Staff 2","Carpenter","Furniture",25000,150]],[24,20,20,16,18]);
+ const attEx=["Example Staff 1"];for(let d=1;d<=31;d++)attEx.push(d<=D?(d%7===0?"WO":"P"):"");
+ add("Attendance",[["Staff Name",...days],attEx],[24,...days.map(()=>5)]);
+ const otEx=["Example Staff 1"];for(let d=1;d<=31;d++)otEx.push(d<=D&&d%5===0?2:"");
+ add("Overtime",[["Staff Name",...days],otEx],[24,...days.map(()=>5)]);
+ add("Advances",[["Staff Name","Date","Amount","Note"],
+  ["Example Staff 1",stMonthKey()+"-05",5000,"Advance"],
+  ["Example Staff 1",stMonthKey()+"-20",3000,""]],[24,14,14,24]);
+ add("Bonus & Deduction",[["Staff Name","Bonus","Other Deduction"],
+  ["Example Staff 1",1000,0]],[24,14,18]);
+ XLSX.writeFile(wb,"DEPTO-Bulk-Import-Sample-"+stMonthKey()+".xlsx");
+ msg("Sample Excel downloaded.",1)}
+
+const stImpNorm=s=>String(s??"").trim().toLowerCase();
+function stImpRows(wb,keys){const name=wb.SheetNames.find(n=>keys.some(k=>stImpNorm(n).includes(k)));
+ if(!name)return null;return XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:"",raw:true})}
+function stImpCol(head,keys){return head.findIndex(h=>keys.some(k=>stImpNorm(h).includes(k)))}
+function stImpDate(v){if(v===""||v==null)return null;
+ if(v instanceof Date&&!isNaN(v))return v.toISOString().slice(0,10);
+ if(typeof v==="number"){const d=XLSX.SSF.parse_date_code(v);
+  if(d)return d.y+"-"+String(d.m).padStart(2,"0")+"-"+String(d.d).padStart(2,"0");return null}
+ const s=String(v).trim(),m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+ if(m)return m[1]+"-"+m[2].padStart(2,"0")+"-"+m[3].padStart(2,"0");
+ const d=new Date(s);return isNaN(d)?null:d.toISOString().slice(0,10)}
+
+async function stPreviewImport(input){const file=input.files&&input.files[0];stImpData=null;
+ const box=$("impPreview");$("impResult").innerHTML="";if(!file)return;
+ if(!window.XLSX)return msg("Excel library still loading — try again in a moment.");
+ box.innerHTML='<p class="muted">Reading file…</p>';
+ try{const wb=XLSX.read(await file.arrayBuffer(),{type:"array",cellDates:true});
+  if(wb.SheetNames.length===1){const only=wb.SheetNames[0],head=(XLSX.utils.sheet_to_json(wb.Sheets[only],{header:1,defval:""})[0]||[]).join(" ").toLowerCase();
+   let kind=null;
+   if(head.includes("basic"))kind="Staff";else if(head.includes("bonus")||head.includes("deduction"))kind="Bonus & Deduction";
+   else if(head.includes("amount")&&head.includes("date"))kind="Advances";
+   else if(/\b1\b/.test(head)&&/\b31\b/.test(head))kind="Attendance";
+   if(kind&&stImpNorm(only)!==stImpNorm(kind)){wb.Sheets[kind]=wb.Sheets[only];wb.SheetNames=[kind]}}
+  const D=stDaysInMonth(),warnings=[];
+  const data={stStaffData:[],stAttData:[],stOtData:[],adv:[],stAdjData:[],warnings,fileName:file.name};
+  const known=new Set(stStaffData.map(s=>stImpNorm(s.name)));
+  /* Staff */
+  let rows=stImpRows(wb,["staff"]);
+  if(rows&&rows.length>1){const h=rows[0],ci={name:stImpCol(h,["name"]),des:stImpCol(h,["designation"]),
+   dep:stImpCol(h,["department","dept"]),basic:stImpCol(h,["basic"]),stOtData:stImpCol(h,["manual","ot rate","overtime rate"])};
+   rows.slice(1).forEach((r,i)=>{const name=String(r[ci.name]??"").trim();if(!name)return;
+    data.stStaffData.push({name,designation:ci.des>=0?String(r[ci.des]??"").trim():"",
+     department:ci.dep>=0?String(r[ci.dep]??"").trim():"",
+     basic_salary:ci.basic>=0&&r[ci.basic]!==""?num(r[ci.basic]):null,
+     manual_ot_rate:ci.stOtData>=0&&r[ci.stOtData]!==""?num(r[ci.stOtData]):null});
+    known.add(stImpNorm(name))})}
+  /* Attendance / Overtime grids */
+  const grid=(keys,kind)=>{const rows=stImpRows(wb,keys);if(!rows||rows.length<2)return;
+   const h=rows[0],dayCols={};
+   h.forEach((c,i)=>{const m=String(c).trim().match(/^(?:day\s*)?(\d{1,2})$/i);
+    if(m&&i>0)dayCols[i]=+m[1]});
+   if(!Object.keys(dayCols).length){warnings.push(kind+": no day columns (1–31) found in header row.");return}
+   rows.slice(1).forEach(r=>{const name=String(r[0]??"").trim();if(!name)return;
+    if(!known.has(stImpNorm(name))){warnings.push(kind+": '"+name+"' not in Staff sheet/app — row skipped.");return}
+    Object.entries(dayCols).forEach(([ci,day])=>{const v=r[ci];
+     if(v===""||v==null)return;
+     if(day>D){warnings.push(kind+": "+name+" day "+day+" is outside this month — skipped.");return}
+     if(kind==="Attendance"){const st=String(v).trim().toUpperCase();
+      if(!["P","H","L","A","WO"].includes(st)){warnings.push("Attendance: "+name+" day "+day+" code '"+v+"' invalid — skipped.");return}
+      data.stAttData.push({name,day,status:st})}
+     else{const hrs=num(v);if(hrs>0)data.stOtData.push({name,day,hours:hrs});
+      else if(String(v).trim()!=="0")warnings.push("Overtime: "+name+" day "+day+" value '"+v+"' invalid — skipped.")}})})};
+  grid(["attendance"],"Attendance");grid(["overtime","ot "],"Overtime");
+  /* Advances */
+  rows=stImpRows(wb,["advance"]);
+  if(rows&&rows.length>1){const h=rows[0],ci={name:stImpCol(h,["name"]),date:stImpCol(h,["date"]),
+   amt:stImpCol(h,["amount"]),note:stImpCol(h,["note","remark"])};
+   rows.slice(1).forEach(r=>{const name=String(r[ci.name]??"").trim();if(!name)return;
+    if(!known.has(stImpNorm(name))){warnings.push("Advances: '"+name+"' not in Staff sheet/app — row skipped.");return}
+    const amt=num(r[ci.amt]);if(!amt){warnings.push("Advances: "+name+" amount missing/invalid — skipped.");return}
+    const dt=ci.date>=0?stImpDate(r[ci.date]):null;
+    if(ci.date>=0&&r[ci.date]!==""&&!dt)warnings.push("Advances: "+name+" date '"+r[ci.date]+"' not understood — imported without date.");
+    data.adv.push({name,advance_date:dt,amount:amt,note:ci.note>=0?String(r[ci.note]??"").trim():""})})}
+  /* Bonus & Deduction */
+  rows=stImpRows(wb,["bonus","deduction","adjustment"]);
+  if(rows&&rows.length>1){const h=rows[0],ci={name:stImpCol(h,["name"]),bonus:stImpCol(h,["bonus"]),
+   ded:stImpCol(h,["deduction"])};
+   rows.slice(1).forEach(r=>{const name=String(r[ci.name]??"").trim();if(!name)return;
+    if(!known.has(stImpNorm(name))){warnings.push("Bonus & Deduction: '"+name+"' not in Staff sheet/app — row skipped.");return}
+    data.stAdjData.push({name,bonus:ci.bonus>=0?num(r[ci.bonus]):0,
+     other_deduction:ci.ded>=0?num(r[ci.ded]):0})})}
+  const existingNames=new Set(stStaffData.map(s=>stImpNorm(s.name)));
+  data.newStaff=data.stStaffData.filter(s=>!existingNames.has(stImpNorm(s.name))).length;
+  data.matchedStaff=data.stStaffData.length-data.newStaff;
+  const total=data.stStaffData.length+data.stAttData.length+data.stOtData.length+data.adv.length+data.stAdjData.length;
+  if(!total){box.innerHTML='<div class="impWarn">No importable data found. Please use the Sample Excel format (sheet names: Staff, Attendance, Overtime, Advances, Bonus &amp; Deduction).</div>';return}
+  stImpData=data;
+  const mn=$("selMonth").selectedOptions[0].text+" "+$("selYear").value;
+  box.innerHTML=`<h4>Preview — ${esc(file.name)} → ${mn}</h4>
+   <div class="impStats">
+   <div class="impStat"><b>${data.stStaffData.length}</b><span>Staff (${data.newStaff} new, ${data.matchedStaff} existing)</span></div>
+   <div class="impStat"><b>${data.stAttData.length}</b><span>Attendance entries</span></div>
+   <div class="impStat"><b>${data.stOtData.length}</b><span>Overtime entries</span></div>
+   <div class="impStat"><b>${data.adv.length}</b><span>Advances</span></div>
+   <div class="impStat"><b>${data.stAdjData.length}</b><span>Bonus / Deduction</span></div></div>
+   ${warnings.length?`<div class="impWarn"><b>${warnings.length} warning(s):</b><ul>${warnings.slice(0,30).map(w=>"<li>"+esc(w)+"</li>").join("")}</ul>${warnings.length>30?"<p>…and "+(warnings.length-30)+" more</p>":""}</div>`:""}
+   <button style="margin-top:14px" onclick="stApplyImport(this)">Import into ${mn}</button>
+   <button class="ghost" style="margin-top:14px" onclick="stImpData=null;render()">Cancel</button>`;
+ }catch(e){box.innerHTML="";msg("Could not read file: "+e.message)}}
+
+async function stImpChunk(rows,fn){for(let i=0;i<rows.length;i+=400){
+ const{error}=await fn(rows.slice(i,i+400));if(error)throw new Error(error.message)}}
+async function stApplyImport(btn){if(!stImpData)return;btn.disabled=true;btn.textContent="Importing…";
+ const d=stImpData,mk=stMonthKey(),res={stStaffData:0,stAttData:0,stOtData:0,adv:0,stAdjData:0};
+ try{const byName={};stStaffData.forEach(s=>byName[stImpNorm(s.name)]=s.id);
+  for(const s of d.stStaffData){const id=byName[stImpNorm(s.name)];
+   if(id){const upd={};if(s.designation)upd.designation=s.designation;
+    if(s.department)upd.department=s.department;
+    if(s.basic_salary!=null)upd.basic_salary=s.basic_salary;
+    if(s.manual_ot_rate!=null)upd.manual_ot_rate=s.manual_ot_rate;
+    if(Object.keys(upd).length){const{error}=await sb.from("staff").update(upd).eq("id",id);
+     if(error)throw new Error("Staff "+s.name+": "+error.message)}}
+   else{const{data,error}=await sb.from("staff").insert({name:s.name,designation:s.designation,
+     department:s.department,basic_salary:s.basic_salary??0,manual_ot_rate:s.manual_ot_rate})
+     .select("id").single();
+    if(error)throw new Error("Staff "+s.name+": "+error.message);byName[stImpNorm(s.name)]=data.id}
+   res.stStaffData++}
+  const mapRows=(rows,extra)=>rows.filter(r=>byName[stImpNorm(r.name)])
+   .map(r=>({user_id:user.id,staff_id:byName[stImpNorm(r.name)],month:mk,...extra(r)}));
+  const attRows=mapRows(d.stAttData,r=>({day:r.day,status:r.status}));
+  await stImpChunk(attRows,rows=>sb.from("attendance").upsert(rows,{onConflict:"user_id,staff_id,month,day"}));
+  res.stAttData=attRows.length;
+  const otRows=mapRows(d.stOtData,r=>({day:r.day,hours:r.hours}));
+  await stImpChunk(otRows,rows=>sb.from("overtime").upsert(rows,{onConflict:"user_id,staff_id,month,day"}));
+  res.stOtData=otRows.length;
+  const advRows=mapRows(d.adv,r=>({advance_date:r.advance_date,amount:r.amount,note:r.note}));
+  await stImpChunk(advRows,rows=>sb.from("advances").insert(rows));res.adv=advRows.length;
+  const adjRows=mapRows(d.stAdjData,r=>({bonus:r.bonus,other_deduction:r.other_deduction}));
+  await stImpChunk(adjRows,rows=>sb.from("adjustments").upsert(rows,{onConflict:"user_id,staff_id,month"}));
+  res.stAdjData=adjRows.length;
+  stImpData=null;
+  $("impResult").innerHTML=`<div class="msg ok" style="display:block">✅ Import complete for ${mk}:
+   ${res.stStaffData} stStaffData, ${res.stAttData} attendance, ${res.stOtData} overtime, ${res.adv} stAdvances,
+   ${res.stAdjData} bonus/deduction rows saved.</div>`;
+  $("impPreview").innerHTML="";msg("Bulk import complete.",1);
+  const s=await sb.from("staff").select("*").order("name");if(!s.error)stStaffData=s.data||[];
+  await stLoadMonth();tab="stImport";render();
+  $("impResult").innerHTML=`<div class="msg ok" style="display:block">✅ Import complete for ${mk}:
+   ${res.stStaffData} stStaffData, ${res.stAttData} attendance, ${res.stOtData} overtime, ${res.adv} stAdvances,
+   ${res.stAdjData} bonus/deduction rows saved. Check Attendance / Salary sections.</div>`;
+ }catch(e){btn.disabled=false;btn.textContent="Import";msg("Import stopped: "+e.message)}}
+
+/* Settings */
+function stVSettings(){return `<div class="card"><h3 style="margin-top:0">Staff Settings</h3>
+ <div class="grid">
+ <div><label>Company Name</label><input id="setCompany" style="width:100%" value="${esc(stSettingsData.company_name||"")}"></div>
+ <div><label>Working Days / Month</label><input id="setWD" type="number" min="1" style="width:100%" value="${stSettingsData.working_days}"></div>
+ <div><label>Hours / Day</label><input id="setHPD" type="number" min="1" step="0.5" style="width:100%" value="${stSettingsData.hours_per_day}"></div>
+ <div><label>OT Multiplier</label><input id="setMult" type="number" min="0" step="0.1" style="width:100%" value="${stSettingsData.ot_multiplier}"></div>
+ </div>
+ <button style="margin-top:16px" onclick="stSaveSettings()">Save Settings</button></div>`}
+async function stSaveSettings(){stSettingsData={company_name:$("setCompany").value.trim()||"DEPTO DESIGNS",
+ working_days:num($("setWD").value)||26,hours_per_day:num($("setHPD").value)||8,ot_multiplier:num($("setMult").value)||1.5};
+ const{error}=await sb.from("settings").upsert({user_id:user.id,...stSettingsData},{onConflict:"user_id"});
+ if(error)return msg(error.message);msg("Settings saved.",1);render()}
 /* ---------- LOAD ---------- */
 async function loadAll(){
  const q=async(t,ord)=>{const{data,error}=await sb.from(t).select("*").order(ord||"created_at",{ascending:true}).limit(5000);
@@ -481,6 +1607,7 @@ async function loadAll(){
   if(error)throw error;
   assets=data||[];assetError="";
  }catch(e){assets=[];assetError=e.message||String(e)}
+ await stLoadStaffData(false);
  render();
 }
 async function reload(){await loadAll()}
@@ -795,6 +1922,8 @@ function vDashboard(){
   ${kpi("Fixed Assets (NBV)",fixedAssetsSummary(todayStr()).nbv,assets.filter(a=>a.status==="Active").length+" active assets · cost − depreciation","blue")}
   ${countKpi("Pending Sales Orders",pendingSO.length,docsError?"Run schema-quotations.sql to enable":"Balance "+money(pendingSOBal)+" · tap Menu → Sales Orders","teal")}
   ${countKpi("Quotations",quotations.length,docsError?"Run schema-quotations.sql to enable":openQ.length+" open (Draft/Sent/Accepted)","purple")}
+  ${countKpi("Total Staff",stStaffData.length,stStaffError?"Staff data load aayilla":"Menu → Staff section","teal")}
+  ${kpi("Month Salary Payable",stStaffError?0:stMonthNetPayable(),monthLabelText()+" · net payable, all staff","gold")}
  </div>
  <div class="card"><h3>Quick Actions</h3><div class="quick">
   <button onclick="go('newSales')">+ Sales Invoice</button>
@@ -807,6 +1936,8 @@ function vDashboard(){
   <button class="alt" onclick="go('stockOut')">+ Stock Out</button>
   <button class="alt" onclick="go('assets')">+ Asset</button>
   <button class="alt" onclick="go('customers')">+ Party</button>
+  <button class="alt" onclick="go('stAttendance')">Staff Attendance</button>
+  <button class="alt" onclick="go('stSalary')">Staff Salary</button>
  </div></div>
  <div class="card"><h3>Sales vs Profit — Last 6 Months</h3>
   <div class="chart">${chart}</div>
