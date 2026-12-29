@@ -192,6 +192,11 @@ tr.tot td{border-top:2px solid var(--green);font-weight:800;color:var(--green)}
 #printArea h3{text-align:center;margin:0 0 16px;color:#44524a;font-weight:600;font-size:14px}
 #printArea table{font-size:13px;min-width:520px}
 #printArea th,#printArea td{padding:7px 6px}
+#printArea .gstH{color:var(--green);letter-spacing:.06em;text-transform:uppercase;font-size:13px;margin:22px 0 8px;border-bottom:2px solid var(--green);padding-bottom:5px}
+#printArea table.gstTable{font-size:11.5px;min-width:780px}
+#printArea table.gstTable th,#printArea table.gstTable td{padding:5px 5px;vertical-align:top}
+.pdfClone #printArea table.gstTable,.pdfClone table.gstTable{font-size:9.5px;min-width:0}
+@media print{#printArea table.gstTable{font-size:9.5px;min-width:0}}
 .invHead{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;border-bottom:2px solid var(--green);padding-bottom:16px;margin-bottom:16px}
 .invHead .co{font-size:13px}.invHead .co b{font-size:16px;color:var(--green);letter-spacing:.06em}
 .invMeta{text-align:right;font-size:13.5px}.invMeta b{color:var(--green)}
@@ -4559,27 +4564,218 @@ function vRecPay(){
  return reportShell("Receivable & Payable","As on "+fmtDate(upto),inner,
   "Receivable & Payable — as on "+fmtDate(upto)+"\nTotal Receivable: "+money(rp.rec)+"\nTotal Payable: "+money(rp.pay));
 }
+/* ---------- GST REPORT: GSTR-1 / GSTR-3B / HSN ----------
+   All figures come from the same sales/purchase invoices used by
+   monthStats(), so output/input totals reconcile with the old GST
+   summary and nothing double-counts. B2B = customer GSTIN present;
+   B2C = no GSTIN. Nil/exempt = sales taxable with 0% GST. HSN is
+   outward (sales lines); invoice tax is allocated to lines pro-rata
+   to line taxable amount. */
+const GST_STATE_CODES={"01":"Jammu & Kashmir","02":"Himachal Pradesh","03":"Punjab","04":"Chandigarh","05":"Uttarakhand","06":"Haryana","07":"Delhi","08":"Rajasthan","09":"Uttar Pradesh","10":"Bihar","11":"Sikkim","12":"Arunachal Pradesh","13":"Nagaland","14":"Manipur","15":"Mizoram","16":"Tripura","17":"Meghalaya","18":"Assam","19":"West Bengal","20":"Jharkhand","21":"Odisha","22":"Chhattisgarh","23":"Madhya Pradesh","24":"Gujarat","25":"Daman & Diu","26":"Dadra & Nagar Haveli and Daman & Diu","27":"Maharashtra","28":"Andhra Pradesh (Old)","29":"Karnataka","30":"Goa","31":"Lakshadweep","32":"Kerala","33":"Tamil Nadu","34":"Puducherry","35":"Andaman & Nicobar Islands","36":"Telangana","37":"Andhra Pradesh","38":"Ladakh","97":"Other Territory","99":"Centre Jurisdiction"};
+function gstStateName(code){return GST_STATE_CODES[String(code||"").padStart(2,"0")]||""}
+function gstPlaceOfSupply(inv,party){
+ const gstin=String((party&&party.gstin)||"").trim().toUpperCase();
+ if(gstin.length>=2&&gstStateName(gstin.slice(0,2)))
+  return gstin.slice(0,2)+"-"+gstStateName(gstin.slice(0,2));
+ if(inv.gst_type==="IGST")return "Other State (IGST)";
+ return settings.state||"29-Karnataka";}
+function gstInvoiceRow(inv){
+ const party=parties.find(p=>p.id===inv.party_id)||{};
+ const gstin=String(party.gstin||"").trim().toUpperCase();
+ return{inv,party,date:inv.date||"",number:inv.number||"",
+  supplierNumber:inv.supplier_invoice_number||"",
+  name:party.name||"—",gstin,b2b:!!gstin,
+  place:gstPlaceOfSupply(inv,party),rate:num(inv.gst_percent),
+  taxable:r2(num(inv.taxable)),cgst:r2(num(inv.cgst)),sgst:r2(num(inv.sgst)),
+  igst:r2(num(inv.igst)),total:r2(num(inv.total))};}
+function gstSumRows(rows){
+ const t={count:rows.length,taxable:0,cgst:0,sgst:0,igst:0,total:0};
+ rows.forEach(r=>{t.taxable+=r.taxable;t.cgst+=r.cgst;t.sgst+=r.sgst;
+  t.igst+=r.igst;t.total+=r.total});
+ ["taxable","cgst","sgst","igst","total"].forEach(f=>t[f]=r2(t[f]));
+ t.gst=r2(t.cgst+t.sgst+t.igst);return t;}
+function gstData(y,m){
+ const k=monthKeyOf(y,m);
+ const byDate=(a,b)=>(a.date||"").localeCompare(b.date||"")
+  ||String(a.number).localeCompare(String(b.number));
+ const sales=invoices.filter(i=>i.type==="sales"&&(i.date||"").startsWith(k))
+  .map(gstInvoiceRow).sort(byDate);
+ const purchases=invoices.filter(i=>i.type==="purchase"&&(i.date||"").startsWith(k))
+  .map(gstInvoiceRow).sort(byDate);
+ const b2b=sales.filter(r=>r.b2b),b2c=sales.filter(r=>!r.b2b);
+ const nilRows=sales.filter(r=>r.rate===0||(r.cgst+r.sgst+r.igst)===0);
+ const taxableRows=sales.filter(r=>!nilRows.includes(r));
+ /* HSN summary (outward supplies, GSTR-1 Table 12 style) */
+ const hsnMap=new Map();
+ sales.forEach(r=>{
+  const lines=invItems.filter(li=>li.invoice_id===r.inv.id);
+  const addLine=(hsn,desc,unit,qty,taxable,share)=>{
+   const key=[hsn||"—",r.rate,unit||"Nos"].join("|");
+   if(!hsnMap.has(key))hsnMap.set(key,{hsn:hsn||"—",desc:"",unit:unit||"Nos",
+    rate:r.rate,qty:0,taxable:0,cgst:0,sgst:0,igst:0,total:0});
+   const h=hsnMap.get(key);
+   if(desc&&!h.desc.split(", ").includes(desc))
+    h.desc=h.desc?h.desc+", "+desc:desc;
+   h.qty=r2(h.qty+num(qty));h.taxable=r2(h.taxable+taxable);
+   h.cgst=r2(h.cgst+r.cgst*share);h.sgst=r2(h.sgst+r.sgst*share);
+   h.igst=r2(h.igst+r.igst*share);
+   h.total=r2(h.taxable+h.cgst+h.sgst+h.igst);};
+  if(!lines.length){addLine("","(no item lines)", "Nos",0,r.taxable,1);return}
+  const lineTaxable=li=>li.amount!=null?num(li.amount)
+   :num(li.qty)*num(li.rate)*(1-Math.min(100,Math.max(0,num(li.discount_percent)))/100);
+  const sumLines=lines.reduce((t,li)=>t+lineTaxable(li),0);
+  lines.forEach(li=>{
+   const it=items.find(x=>x.id===li.item_id);
+   const amt=r2(lineTaxable(li));
+   addLine(String(li.hsn||(it&&it.hsn)||"").trim(),li.item_name||(it&&it.name)||"",
+    (it&&it.unit)||"Nos",num(li.qty),amt,
+    sumLines?amt/sumLines:(lines.length?1/lines.length:0));});});
+ const hsn=[...hsnMap.values()].sort((a,b)=>String(a.hsn).localeCompare(String(b.hsn))||a.rate-b.rate);
+ const out=gstSumRows(sales),inp=gstSumRows(purchases);
+ return{k,sales,purchases,b2b,b2c,nilRows,taxableRows,hsn,
+  b2bTot:gstSumRows(b2b),b2cTot:gstSumRows(b2c),
+  nilTot:gstSumRows(nilRows),taxableTot:gstSumRows(taxableRows),
+  out,inp,
+  net:{cgst:r2(out.cgst-inp.cgst),sgst:r2(out.sgst-inp.sgst),
+   igst:r2(out.igst-inp.igst),total:r2(out.gst-inp.gst)},
+  hsnTot:gstSumRows(hsn.map(h=>({taxable:h.taxable,cgst:h.cgst,sgst:h.sgst,
+   igst:h.igst,total:h.total}))),
+  purchNoGstin:purchases.filter(r=>!r.gstin).length};}
+function gstInvTable(rows,emptyText){
+ if(!rows.length)return `<p class="muted">${esc(emptyText)}</p>`;
+ const t=gstSumRows(rows);
+ return `<div class="scroll"><table class="gstTable"><thead><tr>
+  <th>Date</th><th>Invoice No</th><th>Customer</th><th>GSTIN</th>
+  <th>Place of Supply</th><th class="right">Rate %</th>
+  <th class="right">Taxable</th><th class="right">CGST</th>
+  <th class="right">SGST</th><th class="right">IGST</th>
+  <th class="right">Total</th></tr></thead><tbody>
+  ${rows.map(r=>`<tr><td style="white-space:nowrap">${fmtDate(r.date)}</td>
+   <td><b>${esc(r.number)}</b></td><td>${esc(r.name)}</td>
+   <td>${esc(r.gstin||"—")}</td><td>${esc(r.place)}</td>
+   <td class="right">${qtyFmt(r.rate)}%</td>
+   <td class="right">${money(r.taxable)}</td><td class="right">${money(r.cgst)}</td>
+   <td class="right">${money(r.sgst)}</td><td class="right">${money(r.igst)}</td>
+   <td class="right"><b>${money(r.total)}</b></td></tr>`).join("")}
+  </tbody><tfoot><tr class="tot"><td colspan="6">Total (${t.count} invoice${t.count===1?"":"s"})</td>
+   <td class="right">${money(t.taxable)}</td><td class="right">${money(t.cgst)}</td>
+   <td class="right">${money(t.sgst)}</td><td class="right">${money(t.igst)}</td>
+   <td class="right">${money(t.total)}</td></tr></tfoot></table></div>`;}
+function gstHsnTable(hsn){
+ if(!hsn.length)return `<p class="muted">No outward supplies in this month.</p>`;
+ const t=gstSumRows(hsn.map(h=>({taxable:h.taxable,cgst:h.cgst,sgst:h.sgst,igst:h.igst,total:h.total})));
+ return `<div class="scroll"><table class="gstTable"><thead><tr>
+  <th>HSN / SAC</th><th>Description</th><th>UQC</th><th class="right">Qty</th>
+  <th class="right">Rate %</th><th class="right">Taxable</th>
+  <th class="right">CGST</th><th class="right">SGST</th>
+  <th class="right">IGST</th><th class="right">Total</th></tr></thead><tbody>
+  ${hsn.map(h=>`<tr><td><b>${esc(h.hsn)}</b></td><td>${esc(h.desc||"—")}</td>
+   <td>${esc(h.unit)}</td><td class="right">${qtyFmt(h.qty)}</td>
+   <td class="right">${qtyFmt(h.rate)}%</td>
+   <td class="right">${money(h.taxable)}</td><td class="right">${money(h.cgst)}</td>
+   <td class="right">${money(h.sgst)}</td><td class="right">${money(h.igst)}</td>
+   <td class="right"><b>${money(h.total)}</b></td></tr>`).join("")}
+  </tbody><tfoot><tr class="tot"><td colspan="5">Total</td>
+   <td class="right">${money(t.taxable)}</td><td class="right">${money(t.cgst)}</td>
+   <td class="right">${money(t.sgst)}</td><td class="right">${money(t.igst)}</td>
+   <td class="right">${money(t.total)}</td></tr></tfoot></table></div>`;}
+function gstExportExcel(){
+ if(!window.XLSX)return msg("Excel library still loading — try again in a moment.");
+ const{y,m}=selYM(),d=gstData(y,m),label=monthLabelText();
+ const wb=XLSX.utils.book_new();
+ const add=(name,rows,widths)=>{const ws=XLSX.utils.aoa_to_sheet(rows);
+  ws["!cols"]=widths.map(w=>({wch:w}));XLSX.utils.book_append_sheet(wb,ws,name)};
+ const invHead=["Date","Invoice No","Customer","GSTIN","Place of Supply","Rate %",
+  "Taxable Value","CGST","SGST","IGST","Invoice Total"];
+ const invRow=r=>[r.date,r.number,r.name,r.gstin,r.place,r.rate,
+  r.taxable,r.cgst,r.sgst,r.igst,r.total];
+ const totRow=(label,t)=>["",label,"","","","",t.taxable,t.cgst,t.sgst,t.igst,t.total];
+ add("GSTR-1",[
+  ["DEPTO DESIGNS — GSTR-1 Summary",label],
+  ["GSTIN",settings.gstin||""],["State",settings.state||""],[],
+  ["Summary","Invoices","Taxable Value","CGST","SGST","IGST","Total"],
+  ["B2B (with GSTIN)",d.b2bTot.count,d.b2bTot.taxable,d.b2bTot.cgst,d.b2bTot.sgst,d.b2bTot.igst,d.b2bTot.total],
+  ["B2C (without GSTIN)",d.b2cTot.count,d.b2cTot.taxable,d.b2cTot.cgst,d.b2cTot.sgst,d.b2cTot.igst,d.b2cTot.total],
+  ["Total outward supplies",d.out.count,d.out.taxable,d.out.cgst,d.out.sgst,d.out.igst,d.out.total],
+  [],["B2B Invoices"],invHead,...d.b2b.map(invRow),totRow("B2B Total",d.b2bTot),
+  [],["B2C Invoices"],invHead,...d.b2c.map(invRow),totRow("B2C Total",d.b2cTot),
+  [],["All Sales Invoices"],invHead,...d.sales.map(invRow),totRow("Grand Total",d.out),
+  [],["Note: Verify with CA / GST portal before filing. B2B = customer GSTIN present in app."]
+ ],[14,18,28,18,24,10,16,14,14,14,16]);
+ add("GSTR-3B",[
+  ["DEPTO DESIGNS — GSTR-3B Summary",label],
+  ["GSTIN",settings.gstin||""],["State",settings.state||""],[],
+  ["Particulars","Taxable Value","CGST","SGST","IGST","Total Tax"],
+  ["3.1(a) Outward taxable supplies",d.taxableTot.taxable,d.out.cgst,d.out.sgst,d.out.igst,d.out.gst],
+  ["3.1(c) Nil-rated / exempt outward supplies",d.nilTot.taxable,0,0,0,0],
+  ["Total outward supplies",d.out.taxable,d.out.cgst,d.out.sgst,d.out.igst,d.out.gst],
+  [],["Input Tax Credit (ITC) from purchases","Taxable Value","CGST","SGST","IGST","Total ITC"],
+  ["Purchases (all)",d.inp.taxable,d.inp.cgst,d.inp.sgst,d.inp.igst,d.inp.gst],
+  [],["Net GST payable / (credit)","","CGST","SGST","IGST","Total"],
+  ["Output − ITC","",d.net.cgst,d.net.sgst,d.net.igst,d.net.total],
+  [],["Purchase bills (ITC detail)"],
+  ["Date","Our Bill No","Supplier Invoice No","Supplier","Supplier GSTIN","Rate %","Taxable Value","CGST","SGST","IGST","Bill Total"],
+  ...d.purchases.map(r=>[r.date,r.number,r.supplierNumber,r.name,r.gstin,r.rate,
+   r.taxable,r.cgst,r.sgst,r.igst,r.total]),
+  ["","Purchase Total","","","","",d.inp.taxable,d.inp.cgst,d.inp.sgst,d.inp.igst,d.inp.total],
+  [],["Note: ITC eligibility, reverse charge, credit notes and adjustments are not tracked separately — verify with CA before filing."],
+  ...(d.purchNoGstin?[["Warning: "+d.purchNoGstin+" purchase bill(s) have no supplier GSTIN in the app — ITC may not be eligible."]]:[])
+ ],[42,18,16,16,16,16]);
+ add("HSN",[
+  ["DEPTO DESIGNS — HSN Summary (Outward Supplies)",label],
+  ["GSTIN",settings.gstin||""],[],
+  ["HSN / SAC","Description","UQC","Qty","Rate %","Taxable Value","CGST","SGST","IGST","Total"],
+  ...d.hsn.map(h=>[h.hsn,h.desc,h.unit,h.qty,h.rate,h.taxable,h.cgst,h.sgst,h.igst,h.total]),
+  ["Total","","","", "",d.hsnTot.taxable,d.hsnTot.cgst,d.hsnTot.sgst,d.hsnTot.igst,d.hsnTot.total],
+  [],["Note: HSN from invoice item lines. Lines without HSN are grouped under — ."]
+ ],[16,42,10,12,10,16,14,14,14,16]);
+ XLSX.writeFile(wb,"DEPTO-GST-"+d.k+".xlsx");
+ msg("GST Excel downloaded ✅ — GSTR-1, GSTR-3B, HSN sheets CA-kku ayakkam.",1);}
 function vGST(){
- const{y,m}=selYM(),k=monthKeyOf(y,m),st=monthStats(y,m);
- const sum=(type,f)=>r2(invoices.filter(i=>i.type===type&&(i.date||"").startsWith(k))
-   .reduce((t,i)=>t+num(i[f]),0));
- const inner=reportTable([
-  ["Output GST — Sales CGST",sum("sales","cgst")],
-  ["Output GST — Sales SGST",sum("sales","sgst")],
-  ["Output GST — Sales IGST",sum("sales","igst")],
-  ["Total Output GST",st.gstOut,true],
-  ["Input GST — Purchase CGST",sum("purchase","cgst")],
-  ["Input GST — Purchase SGST",sum("purchase","sgst")],
-  ["Input GST — Purchase IGST",sum("purchase","igst")],
-  ["Total Input GST (ITC)",st.gstIn,true],
-  ["Net GST Payable / (Credit)",r2(st.gstOut-st.gstIn),true]]);
- return reportShell("GST Report",monthLabelText(),inner+
-  `<p class="words"><span>Sales taxable:</span> <b>${money(st.salesTaxable)}</b> ·
-   <span>Purchase taxable:</span> <b>${money(st.purchTaxable)}</b></p>
-   <p class="words"><span>Note:</span> Summary for filing reference — please verify with your CA / GST portal before filing.</p>`,
-  "GST Report — "+monthLabelText()+"\nOutput GST: "+money(st.gstOut)+
-  "\nInput GST: "+money(st.gstIn)+"\nNet Payable: "+money(r2(st.gstOut-st.gstIn)));
-}
+ const{y,m}=selYM(),d=gstData(y,m);
+ const summaryRows=[
+  ["B2B outward supplies ("+d.b2bTot.count+" invoices) — taxable",d.b2bTot.taxable],
+  ["B2C outward supplies ("+d.b2cTot.count+" invoices) — taxable",d.b2cTot.taxable],
+  ["Total outward taxable + nil/exempt",d.out.taxable,true],
+  ["Output CGST",d.out.cgst],["Output SGST",d.out.sgst],["Output IGST",d.out.igst],
+  ["Total Output GST",d.out.gst,true]];
+ const threeBRows=[
+  ["3.1(a) Outward taxable supplies — taxable value",d.taxableTot.taxable],
+  ["3.1(c) Nil-rated / exempt outward supplies",d.nilTot.taxable],
+  ["Output GST (CGST "+money(d.out.cgst)+" · SGST "+money(d.out.sgst)+" · IGST "+money(d.out.igst)+")",d.out.gst,true],
+  ["ITC — Purchase CGST",d.inp.cgst],["ITC — Purchase SGST",d.inp.sgst],
+  ["ITC — Purchase IGST",d.inp.igst],
+  ["Total Input GST (ITC) — purchase taxable "+money(d.inp.taxable),d.inp.gst,true],
+  ["Net GST Payable / (Credit)",d.net.total,true],
+  ["Net CGST / SGST / IGST",0]];
+ const inner=`<div class="rowBtns noPrint" style="margin:0 0 14px">
+   <button onclick="gstExportExcel()">⬇ Export Excel for CA (GSTR-1 · GSTR-3B · HSN)</button></div>
+  <p class="words"><span>GSTIN:</span> <b>${esc(settings.gstin||"—")}</b> ·
+   <span>State:</span> <b>${esc(settings.state||"—")}</b> ·
+   <span>Period:</span> <b>${esc(monthLabelText())}</b></p>
+  <h4 class="gstH">GSTR-1 Summary — Outward Supplies</h4>
+  ${reportTable(summaryRows)}
+  <h4 class="gstH">GSTR-1 — B2B Invoices (Customer GSTIN)</h4>
+  ${gstInvTable(d.b2b,"No B2B sales invoices in "+monthLabelText()+".")}
+  <h4 class="gstH">GSTR-1 — B2C Invoices (No GSTIN)</h4>
+  ${gstInvTable(d.b2c,"No B2C sales invoices in "+monthLabelText()+".")}
+  <h4 class="gstH">GSTR-3B Summary</h4>
+  ${reportTable(threeBRows.slice(0,-1))}
+  <p class="words"><span>Net split:</span> CGST <b>${money(d.net.cgst)}</b> ·
+   SGST <b>${money(d.net.sgst)}</b> · IGST <b>${money(d.net.igst)}</b>
+   ${d.net.total<0?" (credit carried forward)":""}</p>
+  ${d.purchNoGstin?`<p class="words"><span>Warning:</span> ${d.purchNoGstin} purchase bill(s)-il supplier GSTIN illa — ITC eligibility CA-yodu confirm cheyyu.</p>`:""}
+  <h4 class="gstH">HSN Summary — Outward Supplies</h4>
+  ${gstHsnTable(d.hsn)}
+  <p class="words"><span>Note:</span> Summary for filing reference — ITC eligibility, reverse charge, credit notes and adjustments separate aayi track cheyyunnilla. Please verify with your CA / GST portal before filing.</p>`;
+ return reportShell("GST Report — GSTR-1 / GSTR-3B / HSN",monthLabelText(),inner,
+  "GST Report — "+monthLabelText()+
+  "\nB2B taxable: "+money(d.b2bTot.taxable)+" ("+d.b2bTot.count+" invoices)"+
+  "\nB2C taxable: "+money(d.b2cTot.taxable)+" ("+d.b2cTot.count+" invoices)"+
+  "\nOutput GST: "+money(d.out.gst)+
+  "\nInput GST (ITC): "+money(d.inp.gst)+
+  "\nNet Payable: "+money(d.net.total));}
+
 function vDayBook(){
  const{y,m}=selYM(),k=monthKeyOf(y,m);
  const rows=[...invoices.filter(i=>(i.date||"").startsWith(k)).map(i=>({date:i.date,created:i.created_at,
