@@ -674,7 +674,8 @@ body.viewerOnly #tabContent input:disabled,body.viewerOnly #tabContent select:di
 #intro .tagline{margin-top:20px;font-size:12px;font-weight:700;letter-spacing:.42em;text-transform:uppercase;color:#e8d9b8;animation:introFade .9s .55s ease both}
 #intro .sub2{margin-top:9px;font-size:13px;letter-spacing:.14em;color:rgba(255,255,255,.72);animation:introFade .9s .75s ease both}
 #intro .bar{margin-top:34px;width:min(58vw,240px);height:3px;border-radius:99px;background:rgba(255,255,255,.16);overflow:hidden;animation:introFade .6s .8s ease both}
-#intro .bar i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#c9a86a,#f3e2b3);animation:introBar 1.9s .25s ease forwards}
+#intro .bar i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#c9a86a,#f3e2b3);animation:introBar 4.6s .25s ease forwards}
+#intro .created{position:absolute;bottom:54px;left:0;right:0;font-size:11px;font-weight:600;letter-spacing:.34em;text-transform:uppercase;color:rgba(232,217,184,.85);animation:introFade 1s 1.2s ease both}
 #intro .foot{position:absolute;bottom:26px;left:0;right:0;font-size:10.5px;letter-spacing:.3em;text-transform:uppercase;color:rgba(255,255,255,.45);animation:introFade 1s 1s ease both}
 @keyframes introLogo{from{opacity:0;transform:translateY(18px) scale(.94)}to{opacity:1;transform:none}}
 @keyframes introFade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
@@ -685,8 +686,8 @@ body.viewerOnly #tabContent input:disabled,body.viewerOnly #tabContent select:di
 @media(prefers-reduced-motion:reduce){#intro *{animation:none!important}#intro .bar i{width:100%}}
 @media print{#intro{display:none!important}}
 </style></head><body>
-<div id="intro" role="presentation" aria-hidden="true"><div class="ring"></div><div class="logoWrap"><img src="logo-erp-white.png" alt="DEPTO ERP"><div class="shine"></div></div><div class="tagline">DEPTO DESIGNS</div><div class="sub2">Accounts &middot; Stock &middot; Staff</div><div class="bar"><i></i></div><div class="foot">A product lasts for generations</div></div>
-<script>(function(){var el=document.getElementById("intro");if(!el)return;var seen=false;try{seen=sessionStorage.getItem("deptoIntroSeen")==="1";sessionStorage.setItem("deptoIntroSeen","1")}catch(e){}var reduce=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches;var done=false;function hide(){if(done)return;done=true;el.classList.add("hide");setTimeout(function(){el.remove()},650)}el.addEventListener("click",hide);setTimeout(hide,seen?900:(reduce?500:2300));})();</script>
+<div id="intro" role="presentation" aria-hidden="true"><div class="ring"></div><div class="logoWrap"><img src="logo-erp-white.png" alt="DEPTO ERP"><div class="shine"></div></div><div class="tagline">DEPTO DESIGNS</div><div class="sub2">Accounts &middot; Stock &middot; Staff</div><div class="bar"><i></i></div><div class="created">Created by Suhail Ismail</div><div class="foot">A product lasts for generations</div></div>
+<script>(function(){var el=document.getElementById("intro");if(!el)return;var seen=false;try{seen=sessionStorage.getItem("deptoIntroSeen")==="1";if(!seen)sessionStorage.setItem("deptoIntroSeen","1")}catch(e){}if(seen){el.remove();return}var reduce=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches;var done=false;function hide(){if(done)return;done=true;el.classList.add("hide");setTimeout(function(){el.remove()},650)}el.addEventListener("click",hide);setTimeout(hide,reduce?1200:5000);})();</script>
 
 <header><div style="display:flex;align-items:center;gap:16px;min-width:0">
 <button id="menuBtn" class="hidden" onclick="openMenu()" aria-label="Open menu" aria-expanded="false" aria-controls="drawer"><span class="bars"><i></i><i></i><i></i></span>Menu</button>
