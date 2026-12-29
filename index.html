@@ -620,12 +620,27 @@ button:disabled{opacity:.65;cursor:wait;transform:none}
  .topScroll,.gridScroll,.gridNav{width:100%}
 }
 
+
+/* ===== App-user barrier (User ID + Password, roles) ===== */
+.gateNote{background:#eef3ec;border:1px solid #cfe0cb;border-radius:12px;padding:12px 14px;font-size:13.5px;line-height:1.55;margin:14px 0}
+.rolePill{display:inline-block;padding:2px 10px;border-radius:99px;background:#eef3ec;color:var(--green);font-size:11.5px;font-weight:700}
+.rolePill.owner{background:#fdf3e0;color:#8a5a00}.rolePill.custom{background:#e8effc;color:#2f5aa8}
+.modGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin:10px 0}
+.modToggle{display:flex;align-items:center;gap:10px;background:#f7faf6;border:1px solid var(--line);border-radius:12px;padding:11px 13px;font-weight:600;font-size:14px;cursor:pointer}
+.modToggle input{width:20px;height:20px;accent-color:var(--green)}
+#auBanner{background:#fff7e6;border:1px solid #ecd9a8;color:#6b5200;border-radius:12px;padding:12px 16px;margin-bottom:16px;font-size:13.5px;line-height:1.55}
+body.viewerOnly #tabContent input:disabled,body.viewerOnly #tabContent select:disabled,body.viewerOnly #tabContent textarea:disabled{background:#f4f6f3;color:#555;opacity:.85}
+#appUserBox{font-size:13px;color:var(--muted);white-space:nowrap}
+#appUserBox b{color:var(--green)}
+@media(max-width:640px){#appUserBox{display:none}}
+@media print{#auBanner{display:none!important}}
 </style></head><body>
 <header><div style="display:flex;align-items:center;gap:16px;min-width:0">
 <button id="menuBtn" class="hidden" onclick="openMenu()" aria-label="Open menu" aria-expanded="false" aria-controls="drawer"><span class="bars"><i></i><i></i><i></i></span>Menu</button>
 <div class="brand"><div class="logoCrop"><img class="brandLogo" src="logo-black.png" alt="DEPTO"></div><div><h1>Depto ERP</h1><div class="sub">DEPTO DESIGNS · Accounts</div></div></div>
 </div><div style="display:flex;align-items:center;gap:12px"><span id="sectionName" class="hidden">Dashboard</span>
-<div id="userBox" class="hidden"><span id="userEmail"></span>
+<div id="userBox" class="hidden"><span id="appUserBox"></span><span id="userEmail"></span>
+<button class="ghost small" id="lockBtn" onclick="auLock()">Lock / Switch User</button>
 <button class="ghost small" onclick="signOut()">Sign out</button></div></div></header>
 
 <div id="menuOverlay" onclick="closeMenu()"></div>
@@ -652,7 +667,12 @@ button:disabled{opacity:.65;cursor:wait;transform:none}
 <button class="ghost" onclick="signUp()">Create user</button></div>
 </div></section>
 
+<section id="gateView" class="loginWrap hidden">
+<div class="loginHero"><img class="brandLogo" src="logo-black.png" alt="DEPTO"></div>
+<div class="loginCard" id="gateCard"></div></section>
+
 <main id="appView" class="hidden">
+<div id="auBanner" class="hidden"></div>
 <div class="card monthCard" id="monthCard">
 <div><label>Month</label><select id="selMonth"></select></div>
 <div><label>Year</label><select id="selYear"></select></div>
@@ -699,6 +719,22 @@ let docForm=null;           // quotation / sales order being created/edited/view
 let tab="dashboard",shareInfo={title:"DEPTO ERP",body:""};
 let invForm=null;           // invoice being created/edited
 let editPartyId="",editItemId="",editVoucherId="",voucherType="receipt",stmtPartyId="";
+let auUsers=[],auCurrent=null,auError="",auEditId="",auBypass=false,auEditUnlocked=false;
+const AU_MODULES=[["dashboard","Dashboard"],["sales","Sales"],["quotations","Quotations"],
+ ["salesOrders","Sales Orders"],["purchase","Purchase"],["stockOut","Stock Out"],
+ ["money","Money (Receipt / Payment / Expense / Journal)"],["assets","Assets"],
+ ["staff","Staff"],["reports","Reports"],["masters","Masters"],["settings","Settings"]];
+const AU_TAB_MODULE={dashboard:"dashboard",sales:"sales",newSales:"sales",invoiceView:"sales",
+ quotations:"quotations",newQuotation:"quotations",quotationView:"quotations",
+ salesOrders:"salesOrders",newSalesOrder:"salesOrders",salesOrderView:"salesOrders",
+ purchase:"purchase",newPurchase:"purchase",stockOut:"stockOut",
+ receipts:"money",payments:"money",expenses:"money",journals:"money",journalView:"money",
+ voucherForm:"money",cashbook:"money",bankbook:"money",assets:"assets",assetView:"assets",
+ customers:"masters",suppliers:"masters",items:"masters",
+ pl:"reports",bs:"reports",inventory:"reports",depreciation:"reports",statement:"reports",
+ recpay:"reports",gst:"reports",daybook:"reports",settings:"settings",users:"settings"};
+function auTabModule(t){if(t&&t.startsWith("st"))return"staff";return AU_TAB_MODULE[t]||"dashboard"}
+
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>\"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=n=>{const v=parseFloat(n);return isNaN(v)?0:v};
@@ -726,13 +762,15 @@ async function signUp(){const{error}=await sb.auth.signUp({email:$("authEmail").
  if(error)return msg(error.message);msg("Account created. Please confirm your email from the link sent to you, then sign in.",1)}
 async function signIn(){const{error}=await sb.auth.signInWithPassword({email:$("authEmail").value.trim(),password:$("authPass").value});
  if(error)return msg(error.message)}
-async function signOut(){await sb.auth.signOut()}
+async function signOut(){auClearSession();auCurrent=null;await sb.auth.signOut()}
 sb.auth.onAuthStateChange(async(_e,session)=>{user=session?.user||null;
- $("authView").classList.toggle("hidden",!!user);$("appView").classList.toggle("hidden",!user);
+ $("authView").classList.toggle("hidden",!!user);
  $("userBox").classList.toggle("hidden",!user);
- $("menuBtn").classList.toggle("hidden",!user);$("sectionName").classList.toggle("hidden",!user);
- if(!user)closeMenu();
- if(user){$("userEmail").textContent=user.email;$("drawerEmail").textContent=user.email;await loadAll()}});
+ if(!user){auCurrent=null;$("appView").classList.add("hidden");$("gateView").classList.add("hidden");
+  $("menuBtn").classList.add("hidden");$("sectionName").classList.add("hidden");closeMenu()}
+ if(user){$("userEmail").textContent=user.email;$("drawerEmail").textContent=user.email;
+  $("appView").classList.add("hidden");$("menuBtn").classList.add("hidden");$("sectionName").classList.add("hidden");
+  await loadAll();await auInit()}});
 
 /* ---------- MENU ---------- */
 const MENU=[
@@ -744,7 +782,7 @@ const MENU=[
  ["Assets",[["assets","Fixed Assets"]]],
  ["Reports",[["pl","Profit & Loss"],["bs","Balance Sheet"],["inventory","Inventory Report"],["depreciation","Depreciation Report"],["statement","Party Statement"],["recpay","Receivable & Payable"],["gst","GST Report"],["daybook","Day Book"]]],
  ["Staff",[["stStaff","Staff"],["stAttendance","Attendance"],["stOvertime","Overtime"],["stAdvances","Advances"],["stSalary","Salary"],["stTotalPayable","Total Payable"],["stPayslip","Payslip"],["stMonthlyReport","Monthly Report"],["stAttendanceReport","Attendance Report"],["stStaffList","Staff List"],["stImport","Bulk Import"],["stSettings","Staff Settings"]]],
- ["",[["settings","Settings"]]]];
+ ["Settings",[["settings","Settings"],["users","User Management"]]]];
 const TITLES={};MENU.forEach(([,its])=>its.forEach(([k,t])=>TITLES[k]=t));
 TITLES.invoiceView="Invoice";TITLES.voucherForm="Voucher";
 TITLES.quotationView="Quotation";TITLES.salesOrderView="Sales Order";TITLES.journalView="Journal Entry";TITLES.assetView="Asset Details";
@@ -754,9 +792,7 @@ TITLES.quotationView="Quotation";TITLES.salesOrderView="Sales Order";TITLES.jour
  $("selYear").innerHTML=ys;$("selMonth").value=new Date().getMonth();$("selYear").value=y;
  $("selMonth").onchange=$("selYear").onchange=async()=>{await stLoadMonth(false);render()};
  $("allMonths").onchange=()=>render();
- $("drawerNav").innerHTML=MENU.map(([g,its])=>
-  (g?`<div class="menuGroup">${g}</div>`:"")+its.map(([k,t])=>
-   `<button class="menuItem" data-t="${k}" onclick="go('${k}')"><span>${t}</span><span class="chev">›</span></button>`).join("")).join("");
+ buildMenu();
  document.addEventListener("keydown",e=>{if(e.key==="Escape")closeMenu()});
 })();
 function openMenu(){$("drawer").classList.add("open");$("menuOverlay").classList.add("open");
@@ -765,6 +801,7 @@ function closeMenu(){$("drawer").classList.remove("open");$("menuOverlay").class
  document.body.classList.remove("menuOpen");$("drawer").setAttribute("aria-hidden","true");
  const b=$("menuBtn");if(b)b.setAttribute("aria-expanded","false")}
 function go(t){
+ if(!auCanTab(t)){msg("Ee module ningalkku open cheyyan permission illa. Super Admin module ON cheythaal mathram open aavum.");return}
  if(t==="newSales")startInvoice("sales");
  else if(t==="newQuotation")startDoc("quotation");
  else if(t==="newSalesOrder")startDoc("order");
@@ -776,6 +813,7 @@ function go(t){
 const MONTH_TABS=["stStaff","stAttendance","stOvertime","stAdvances","stSalary","stTotalPayable","stPayslip","stMonthlyReport","stAttendanceReport","stStaffList","stImport","stSettings","dashboard","sales","purchase","stockOut","quotations","salesOrders","receipts","payments","expenses","journals","cashbook","bankbook","pl","bs","inventory","depreciation","statement","recpay","gst","daybook"];
 const LIST_TABS=["sales","purchase","stockOut","quotations","salesOrders","receipts","payments","expenses","journals"];
 function render(){
+ buildMenu();
  document.querySelectorAll(".menuItem").forEach(b=>b.classList.toggle("active",b.dataset.t===tab));
  $("sectionTitle").textContent=TITLES[tab]||"DEPTO ERP";
  $("sectionName").textContent=TITLES[tab]||"DEPTO ERP";
@@ -790,15 +828,17 @@ function render(){
   journals:vJournals,journalView:vJournalView,
   cashbook:()=>vBook("cash"),bankbook:()=>vBook("bank"),
   customers:()=>vParties("customer"),suppliers:()=>vParties("supplier"),items:vItems,
-  stockOut:vStockOut,assets:vAssets,assetView:vAssetView,pl:vPL,bs:vBS,inventory:vInventory,depreciation:vDepreciation,statement:vStatement,recpay:vRecPay,gst:vGST,daybook:vDayBook,settings:vSettings,
+  stockOut:vStockOut,assets:vAssets,assetView:vAssetView,pl:vPL,bs:vBS,inventory:vInventory,depreciation:vDepreciation,statement:vStatement,recpay:vRecPay,gst:vGST,daybook:vDayBook,settings:vSettings,users:vUsers,
   stStaff:()=>stView(stVStaff),stAttendance:()=>stView(stVAtt),stOvertime:()=>stView(stVOT),
   stAdvances:()=>stView(stVAdv),stSalary:()=>stView(stVSalary),stTotalPayable:()=>stView(stVTotal),
   stPayslip:()=>stView(stVPayslip),stMonthlyReport:()=>stView(stVReport),
   stAttendanceReport:()=>stView(stVAttReport),stStaffList:()=>stView(stVStaffList),
   stImport:()=>stView(stVImport),stSettings:()=>stView(stVSettings)};
  const _sx=window.scrollX,_sy=window.scrollY,_ae=document.activeElement,_fid=_ae&&_ae.id?_ae.id:null;
- $("tabContent").innerHTML=(V[tab]||vDashboard)();
- stInitGridScrolls();
+ $("tabContent").innerHTML=!auCanTab(tab)
+  ?emptyState("Module locked","Ee module ningalkku open cheyyan permission illa. Super Admin User Management-il ee module ON cheythaal mathram open aavum.")
+  :(V[tab]||vDashboard)();
+ stInitGridScrolls();auApplyRestrictions();
  if(_sx||_sy)window.scrollTo(_sx,_sy);
  if(_fid){const el=$(_fid);if(el&&el!==document.body){try{el.focus({preventScroll:true})}catch(e){}}}
 }
@@ -920,14 +960,14 @@ function stVStaff(){return `<div class="card"><h3 style="margin-top:0">Add Staff
  <td><input type="number" value="${s.basic_salary}" style="width:110px" onchange="stUpdStaff('${s.id}','basic_salary',this.value)"></td>
  <td><input type="number" value="${s.manual_ot_rate??""}" style="width:110px" onchange="stUpdStaff('${s.id}','manual_ot_rate',this.value)"></td>
  <td><button class="danger small" onclick="stDelStaff('${s.id}')">Delete</button></td></tr>`).join("")}</table></div>`}
-async function stAddStaff(){const name=$("stName").value.trim();if(!name)return msg("Enter staff name.");
+async function stAddStaff(){if(!auRequireEdit())return;const name=$("stName").value.trim();if(!name)return msg("Enter staff name.");
  const{error}=await sb.from("staff").insert({name,designation:$("stDes").value.trim(),department:$("stDep").value.trim(),
  basic_salary:num($("stBasic").value),manual_ot_rate:$("stOT").value?num($("stOT").value):null});
  if(error)return msg(error.message);msg("Staff added.",1);stLoadAll()}
-async function stUpdStaff(id,f,v){const val=(f==="basic_salary")?num(v):(f==="manual_ot_rate"?(v?num(v):null):v);
+async function stUpdStaff(id,f,v){if(!auRequireEdit())return;const val=(f==="basic_salary")?num(v):(f==="manual_ot_rate"?(v?num(v):null):v);
  const{error}=await sb.from("staff").update({[f]:val}).eq("id",id);if(error)return msg(error.message);
  const s=stStaffData.find(x=>x.id===id);if(s)s[f]=val;msg("Saved.",1)}
-async function stDelStaff(id){if(!confirm("Delete this staff and their records?"))return;
+async function stDelStaff(id){if(!auRequireEdit())return;if(!confirm("Delete this staff and their records?"))return;
  const{error}=await sb.from("staff").delete().eq("id",id);if(error)return msg(error.message);stLoadAll()}
 
 /* Attendance */
@@ -943,7 +983,7 @@ function stVAtt(){if(!stStaffData.length)return stNeedStaff();const D=stDaysInMo
  <p class="muted scrollHint">◀ ▶ Buttons click cheythu sideways scroll cheyyu — press cheythu pidichaal continue scroll aavum. Thazhe pokanda.</p>
  ${stGridNav("attGrid")}
  <div class="scroll gridScroll" id="attGrid"><table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div></div>`}
-async function stSetAtt(id,d,v,el){const mk=stMonthKey(),prev=stAttData[id+"_"+d]||"";
+async function stSetAtt(id,d,v,el){if(!auRequireEdit())return;const mk=stMonthKey(),prev=stAttData[id+"_"+d]||"";
  if(!v){const{error}=await sb.from("attendance").delete().eq("staff_id",id).eq("month",mk).eq("day",d);
   if(error){if(el)el.value=prev;return msg(error.message)}delete stAttData[id+"_"+d]}
  else{const{error}=await sb.from("attendance").upsert({staff_id:id,month:mk,day:d,status:v},
@@ -965,7 +1005,7 @@ function stVOT(){if(!stStaffData.length)return stNeedStaff();const D=stDaysInMon
  <p class="muted scrollHint">◀ ▶ Buttons click cheythu sideways scroll cheyyu — press cheythu pidichaal continue scroll aavum. Thazhe pokanda.</p>
  ${stGridNav("otGrid")}
  <div class="scroll gridScroll" id="otGrid"><table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div></div>`}
-async function stSetOT(id,d,v,el){const mk=stMonthKey(),h=num(v),prev=stOtData[id+"_"+d]??"";
+async function stSetOT(id,d,v,el){if(!auRequireEdit())return;const mk=stMonthKey(),h=num(v),prev=stOtData[id+"_"+d]??"";
  if(!h){const{error}=await sb.from("overtime").delete().eq("staff_id",id).eq("month",mk).eq("day",d);
   if(error){if(el)el.value=prev;return msg(error.message)}delete stOtData[id+"_"+d];if(el)el.value=""}
  else{const{error}=await sb.from("overtime").upsert({staff_id:id,month:mk,day:d,hours:h},
@@ -991,11 +1031,11 @@ function stVAdv(){if(!stStaffData.length)return stNeedStaff();
  <div class="card scroll"><h3 style="margin-top:0">Advances this month</h3>
  <table><tr><th>Date</th><th>Staff</th><th class="right">Amount</th><th>Note</th><th></th></tr>${rows||'<tr><td colspan="5" class="muted">No stAdvances.</td></tr>'}</table>
  ${totals?`<h4>Staff-wise total</h4><table>${totals}</table>`:""}</div>`}
-async function stAddAdv(){const amt=num($("adAmt").value);if(!amt)return msg("Enter advance amount.");
+async function stAddAdv(){if(!auRequireEdit())return;const amt=num($("adAmt").value);if(!amt)return msg("Enter advance amount.");
  const{error}=await sb.from("advances").insert({staff_id:$("adStaff").value,month:stMonthKey(),
  advance_date:$("adDate").value||null,amount:amt,note:$("adNote").value.trim()});
  if(error)return msg(error.message);msg("Advance added.",1);stLoadMonth()}
-async function stDelAdv(id){const{error}=await sb.from("advances").delete().eq("id",id);
+async function stDelAdv(id){if(!auRequireEdit())return;const{error}=await sb.from("advances").delete().eq("id",id);
  if(error)return msg(error.message);stLoadMonth()}
 
 /* Salary */
@@ -1012,7 +1052,7 @@ function stVSalary(){if(!stStaffData.length)return stNeedStaff();
  <table><tr><th>Staff</th><th class="right">Basic</th><th>Paid Days</th><th class="right">Earned Basic</th>
  <th>OT Hrs × Rate</th><th class="right">OT Amount</th><th>Bonus (₹)</th><th class="right">Gross</th>
  <th class="right">Advances</th><th>Other Deduction (₹)</th><th class="right">Net Payable</th></tr>${rows}</table></div>`}
-async function stSetAdj(id,f,v){const cur=stAdjData[id]||{bonus:0,other_deduction:0};
+async function stSetAdj(id,f,v){if(!auRequireEdit())return;const cur=stAdjData[id]||{bonus:0,other_deduction:0};
  const row={staff_id:id,month:stMonthKey(),bonus:num(cur.bonus),other_deduction:num(cur.other_deduction)};row[f]=num(v);
  const{error}=await sb.from("adjustments").upsert(row,{onConflict:"user_id,staff_id,month"});
  if(error)return msg(error.message);stAdjData[id]=row;render()}
@@ -1029,7 +1069,7 @@ function stVTotal(){if(!stStaffData.length)return stNeedStaff();let grand=0;
  <table><tr><th>Staff</th><th class="right">Gross</th><th class="right">Deductions</th>
  <th class="right">Net Payable</th><th>Status</th><th>Paid Date</th></tr>${rows}
  <tr><td colspan="3" class="right"><b>GRAND TOTAL</b></td><td class="right big">${money(grand)}</td><td colspan="2"></td></tr></table></div>`}
-async function stSetPay(id,f,v){const cur=stPayData[id]||{status:"Pending",paid_date:null};
+async function stSetPay(id,f,v){if(!auRequireEdit())return;const cur=stPayData[id]||{status:"Pending",paid_date:null};
  const row={staff_id:id,month:stMonthKey(),status:cur.status,paid_date:cur.paid_date||null};
  row[f]=f==="paid_date"?(v||null):v;
  const{error}=await sb.from("payments").upsert(row,{onConflict:"user_id,staff_id,month"});
@@ -1502,7 +1542,7 @@ async function stPreviewImport(input){const file=input.files&&input.files[0];stI
 
 async function stImpChunk(rows,fn){for(let i=0;i<rows.length;i+=400){
  const{error}=await fn(rows.slice(i,i+400));if(error)throw new Error(error.message)}}
-async function stApplyImport(btn){if(!stImpData)return;btn.disabled=true;btn.textContent="Importing…";
+async function stApplyImport(btn){if(!auRequireEdit())return;if(!stImpData)return;btn.disabled=true;btn.textContent="Importing…";
  const d=stImpData,mk=stMonthKey(),res={stStaffData:0,stAttData:0,stOtData:0,adv:0,stAdjData:0};
  try{const byName={};stStaffData.forEach(s=>byName[stImpNorm(s.name)]=s.id);
   for(const s of d.stStaffData){const id=byName[stImpNorm(s.name)];
@@ -1551,7 +1591,7 @@ function stVSettings(){return `<div class="card"><h3 style="margin-top:0">Staff 
  <div><label>OT Multiplier</label><input id="setMult" type="number" min="0" step="0.1" style="width:100%" value="${stSettingsData.ot_multiplier}"></div>
  </div>
  <button style="margin-top:16px" onclick="stSaveSettings()">Save Settings</button></div>`}
-async function stSaveSettings(){stSettingsData={company_name:$("setCompany").value.trim()||"DEPTO DESIGNS",
+async function stSaveSettings(){if(!auRequireEdit())return;stSettingsData={company_name:$("setCompany").value.trim()||"DEPTO DESIGNS",
  working_days:num($("setWD").value)||26,hours_per_day:num($("setHPD").value)||8,ot_multiplier:num($("setMult").value)||1.5};
  const{error}=await sb.from("settings").upsert({user_id:user.id,...stSettingsData},{onConflict:"user_id"});
  if(error)return msg(error.message);msg("Settings saved.",1);render()}
@@ -1911,40 +1951,40 @@ function vDashboard(){
    .sort((a,b)=>a.stock-b.stock);
  return `
  <div class="kpis">
-  ${kpi("Today's Sales",todaySales,fmtDate(todayStr())+" · incl. GST")}
-  ${kpi("This Month Sales",st.salesTotal,monthLabelText()+" · incl. GST","gold")}
-  ${kpi("Cash Balance",accountBalance("cash"),"Opening + all entries","teal")}
-  ${kpi("Bank Balance",accountBalance("bank"),"Opening + all entries","blue")}
-  ${kpi("Total Receivable",rp.rec,"Customers owe us","purple")}
-  ${kpi("Total Payable",rp.pay,"We owe suppliers","red")}
-  ${kpi("Month Expenses",st.expenses,monthLabelText(),"red")}
-  ${kpi("Month Net Profit",st.netProfit,"After material used, expenses & depreciation",st.netProfit<0?"red":"gold")}
-  ${kpi("Fixed Assets (NBV)",fixedAssetsSummary(todayStr()).nbv,assets.filter(a=>a.status==="Active").length+" active assets · cost − depreciation","blue")}
-  ${countKpi("Pending Sales Orders",pendingSO.length,docsError?"Run schema-quotations.sql to enable":"Balance "+money(pendingSOBal)+" · tap Menu → Sales Orders","teal")}
-  ${countKpi("Quotations",quotations.length,docsError?"Run schema-quotations.sql to enable":openQ.length+" open (Draft/Sent/Accepted)","purple")}
-  ${countKpi("Total Staff",stStaffData.length,stStaffError?"Staff data load aayilla":"Menu → Staff section","teal")}
-  ${kpi("Month Salary Payable",stStaffError?0:stMonthNetPayable(),monthLabelText()+" · net payable, all staff","gold")}
+  ${auCan("sales")?kpi("Today's Sales",todaySales,fmtDate(todayStr())+" · incl. GST"):""}
+  ${auCan("sales")?kpi("This Month Sales",st.salesTotal,monthLabelText()+" · incl. GST","gold"):""}
+  ${auCan("money")?kpi("Cash Balance",accountBalance("cash"),"Opening + all entries","teal"):""}
+  ${auCan("money")?kpi("Bank Balance",accountBalance("bank"),"Opening + all entries","blue"):""}
+  ${auCan("reports")?kpi("Total Receivable",rp.rec,"Customers owe us","purple"):""}
+  ${auCan("reports")?kpi("Total Payable",rp.pay,"We owe suppliers","red"):""}
+  ${auCan("money")?kpi("Month Expenses",st.expenses,monthLabelText(),"red"):""}
+  ${auCan("reports")?kpi("Month Net Profit",st.netProfit,"After material used, expenses & depreciation",st.netProfit<0?"red":"gold"):""}
+  ${auCan("assets")?kpi("Fixed Assets (NBV)",fixedAssetsSummary(todayStr()).nbv,assets.filter(a=>a.status==="Active").length+" active assets · cost − depreciation","blue"):""}
+  ${auCan("salesOrders")?countKpi("Pending Sales Orders",pendingSO.length,docsError?"Run schema-quotations.sql to enable":"Balance "+money(pendingSOBal)+" · tap Menu → Sales Orders","teal"):""}
+  ${auCan("quotations")?countKpi("Quotations",quotations.length,docsError?"Run schema-quotations.sql to enable":openQ.length+" open (Draft/Sent/Accepted)","purple"):""}
+  ${auCan("staff")?countKpi("Total Staff",stStaffData.length,stStaffError?"Staff data load aayilla":"Menu → Staff section","teal"):""}
+  ${auCan("staff")?kpi("Month Salary Payable",stStaffError?0:stMonthNetPayable(),monthLabelText()+" · net payable, all staff","gold"):""}
  </div>
  <div class="card"><h3>Quick Actions</h3><div class="quick">
-  <button onclick="go('newSales')">+ Sales Invoice</button>
-  <button class="alt" onclick="go('newQuotation')">+ Quotation</button>
-  <button class="alt" onclick="go('newSalesOrder')">+ Sales Order</button>
-  <button onclick="go('newPurchase')">+ Purchase</button>
-  <button class="alt" onclick="newVoucher('receipt')">+ Receipt</button>
-  <button class="alt" onclick="newVoucher('payment')">+ Payment</button>
-  <button class="alt" onclick="newVoucher('expense')">+ Expense</button>
-  <button class="alt" onclick="go('stockOut')">+ Stock Out</button>
-  <button class="alt" onclick="go('assets')">+ Asset</button>
-  <button class="alt" onclick="go('customers')">+ Party</button>
-  <button class="alt" onclick="go('stAttendance')">Staff Attendance</button>
-  <button class="alt" onclick="go('stSalary')">Staff Salary</button>
+  ${auCan("sales")?`<button onclick="go('newSales')">+ Sales Invoice</button>`:""}
+  ${auCan("quotations")?`<button class="alt" onclick="go('newQuotation')">+ Quotation</button>`:""}
+  ${auCan("salesOrders")?`<button class="alt" onclick="go('newSalesOrder')">+ Sales Order</button>`:""}
+  ${auCan("purchase")?`<button onclick="go('newPurchase')">+ Purchase</button>`:""}
+  ${auCan("money")?`<button class="alt" onclick="newVoucher('receipt')">+ Receipt</button>`:""}
+  ${auCan("money")?`<button class="alt" onclick="newVoucher('payment')">+ Payment</button>`:""}
+  ${auCan("money")?`<button class="alt" onclick="newVoucher('expense')">+ Expense</button>`:""}
+  ${auCan("stockOut")?`<button class="alt" onclick="go('stockOut')">+ Stock Out</button>`:""}
+  ${auCan("assets")?`<button class="alt" onclick="go('assets')">+ Asset</button>`:""}
+  ${auCan("masters")?`<button class="alt" onclick="go('customers')">+ Party</button>`:""}
+  ${auCan("staff")?`<button class="alt" onclick="go('stAttendance')">Staff Attendance</button>`:""}
+  ${auCan("staff")?`<button class="alt" onclick="go('stSalary')">Staff Salary</button>`:""}
  </div></div>
- <div class="card"><h3>Sales vs Profit — Last 6 Months</h3>
+ ${auCan("reports")||auCan("sales")?`<div class="card"><h3>Sales vs Profit — Last 6 Months</h3>
   <div class="chart">${chart}</div>
   <div class="chartLabels">${cols.map(c=>`<span>${c.label}</span>`).join("")}</div>
   <div class="legend"><span><i style="background:var(--green3)"></i>Sales (ex-GST)</span>
   <span><i style="background:var(--gold)"></i>Net profit</span>
-  <span><i style="background:#d9534f"></i>Loss</span></div></div>
+  <span><i style="background:#d9534f"></i>Loss</span></div></div>`:""}
  <div class="twoCol">
   <div class="card"><h3>Recent Activity</h3>
    ${recent.length?`<div class="scroll"><table style="min-width:0"><thead><tr><th>Date</th><th>Entry</th><th class="right">Amount</th></tr></thead>
@@ -2202,7 +2242,7 @@ function vInvoiceList(type){
     <p class="muted">Create one with the button above${$("allMonths").checked?"":" or tick “All months”"}.</p></div>`}
  </div>`;
 }
-async function deleteInvoice(id){const inv=invById(id);
+async function deleteInvoice(id){if(!auRequireEdit())return;const inv=invById(id);
  if(!confirm("Delete "+(inv?inv.number:"this invoice")+"? Its item lines will also be deleted."))return;
  const{error}=await sb.from("erp_invoices").delete().eq("id",id);
  if(error)return msg(error.message);msg("Deleted ✅",1);await reload()}
@@ -2258,7 +2298,7 @@ function pickItem(i){readInvForm();const id=invForm.rows[i].item_id;
 function addInvRow(){readInvForm();invForm.rows.push({item_id:"",item_name:"",hsn:"",qty:1,rate:0,discount_percent:0});render()}
 function removeInvRow(i){readInvForm();invForm.rows.splice(i,1);
  if(!invForm.rows.length)invForm.rows=[{item_id:"",item_name:"",hsn:"",qty:1,rate:0,discount_percent:0}];render()}
-async function quickAddParty(){
+async function quickAddParty(){if(!auRequireEdit())return;
  const name=$("qaName").value.trim();if(!name)return msg("Party name type cheyyu.");
  readInvForm();
  const type=invForm.type==="sales"?"customer":"supplier";
@@ -2331,7 +2371,7 @@ function vInvoiceForm(){
  <p class="shareNote">Amount paid directly here goes into the Cash/Bank book. Money received/paid later through a ${isSales?"Receipt":"Payment"} voucher should be allocated to this ${isSales?"invoice":"bill"} in that voucher (FIFO) — it then updates Paid/Balance here automatically. Don't enter the same money in both places.</p>
  </div>`;
 }
-async function saveInvoice(btn){
+async function saveInvoice(btn){if(!auRequireEdit())return;
  readInvForm();
  if(!invForm.party_id)return msg("Party select cheyyu (or quick-add).");
  if(invForm.id&&num(invForm.allocated_paid)>0){
@@ -2670,7 +2710,7 @@ function pickDocItem(i){readDocForm();const id=docForm.rows[i].item_id;
 function addDocRow(){readDocForm();docForm.rows.push({item_id:"",item_name:"",hsn:"",qty:1,rate:0,discount_percent:0});render()}
 function removeDocRow(i){readDocForm();docForm.rows.splice(i,1);
  if(!docForm.rows.length)docForm.rows=[{item_id:"",item_name:"",hsn:"",qty:1,rate:0,discount_percent:0}];render()}
-async function quickAddDocParty(){
+async function quickAddDocParty(){if(!auRequireEdit())return;
  const name=$("dqaName").value.trim(),phone=$("dqaPhone").value.trim();
  const address=$("dqaAddress")?$("dqaAddress").value.trim():"";
  if(!name)return msg("Customer name type cheyyu.");
@@ -2743,7 +2783,7 @@ function vDocForm(kind){
   :"Advance ivide record cheyyum; <b>Create Sales Invoice</b> cheyyumbol athu invoice-inte paid amount aayi carry aavum — appol maathrame Cash/Bank + customer balance-il varu, double-count aavilla."}</p>
  </div>`;
 }
-async function saveDoc(btn){
+async function saveDoc(btn){if(!auRequireEdit())return;
  readDocForm();
  if(docsError)return msg("Aadyam Supabase SQL Editor-il schema-quotations.sql run cheyyu, pinne page refresh cheyyu.");
  const cfg=DOC_CFG[docForm.kind],isQ=docForm.kind==="quotation";
@@ -2816,13 +2856,13 @@ function vDocList(kind){
     <p class="muted">Create one with the button above${$("allMonths").checked?"":" or tick “All months”"}.</p></div>`}
  </div>`;
 }
-async function deleteDoc(kind,id){
+async function deleteDoc(kind,id){if(!auRequireEdit())return;
  const cfg=DOC_CFG[kind],d=docById(kind,id);
  if(!confirm("Delete "+(d?d.number:"this "+cfg.label.toLowerCase())+"? Its item lines will also be deleted."))return;
  const{error}=await sb.from(cfg.table).delete().eq("id",id);
  if(error)return msg(error.message);msg("Deleted ✅",1);await reload();
 }
-async function convertQuotation(id,btn){
+async function convertQuotation(id,btn){if(!auRequireEdit())return;
  if(docsError)return msg("Aadyam Supabase SQL Editor-il schema-quotations.sql run cheyyu, pinne page refresh cheyyu.");
  const q=docById("quotation",id);if(!q)return;
  const existing=linkedOrderFor(q);
@@ -2857,7 +2897,7 @@ async function convertQuotation(id,btn){
   msg(e.message);if(btn){btn.disabled=false;btn.textContent="Create Sales Order"}
  }
 }
-async function invoiceFromOrder(id,btn){
+async function invoiceFromOrder(id,btn){if(!auRequireEdit())return;
  if(docsError)return msg("Aadyam Supabase SQL Editor-il schema-quotations.sql run cheyyu, pinne page refresh cheyyu.");
  const o=docById("order",id);if(!o)return;
  if(o.invoice_id&&invById(o.invoice_id)){
@@ -3095,7 +3135,7 @@ function voucherFormHtml(){
  ${type==="receipt"||type==="payment"?`<p class="shareNote">Select the outstanding ${type==="receipt"?"invoices":"purchase bills"} above (FIFO auto-adjust) — saving updates their Paid / Balance / Status and the party balance, counted once. Any unallocated remainder stays as advance. Don't also enter the same money as “paid directly” on the ${type==="receipt"?"invoice":"bill"}.</p>`:""}
  </div>`;
 }
-async function saveVoucher(btn){
+async function saveVoucher(btn){if(!auRequireEdit())return;
  const type=$("vType").value;
  const isAllocType=type==="receipt"||type==="payment";
  const allocations=isAllocType?collectAllocations():[];
@@ -3143,7 +3183,7 @@ async function saveVoucher(btn){
   ?" (Allocation save aayilla — Supabase-il schema-purchase-payment.sql run cheyyu)":""),1);
  await reload();
 }
-async function deleteVoucher(id){
+async function deleteVoucher(id){if(!auRequireEdit())return;
  if(!confirm("Delete this voucher?"))return;
  const old=vouchers.find(x=>x.id===id);
  const{error}=await sb.from("erp_vouchers").delete().eq("id",id);
@@ -3272,7 +3312,7 @@ function journalFormHtml(){
  Invoice/bill/voucher vazhi already enter cheytha money journal-il veendum enter cheyyanda.</p>
  </div>`;
 }
-async function saveJournal(btn){
+async function saveJournal(btn){if(!auRequireEdit())return;
  if(journalError)return msg("Aadyam Supabase SQL Editor-il schema-journal.sql run cheyyu, pinne page refresh cheyyu.");
  readJournalForm();
  if(!journalForm.date)return msg("Date select cheyyu.");
@@ -3301,7 +3341,7 @@ async function saveJournal(btn){
 }
 function editJournal(id){const j=journals.find(x=>x.id===id);if(!j)return;
  startJournal(j);tab="journals";render();window.scrollTo({top:0})}
-async function deleteJournal(id){
+async function deleteJournal(id){if(!auRequireEdit())return;
  if(!confirm("Delete this journal entry? Its balance effects will also be removed."))return;
  const{error}=await sb.from("erp_journal_entries").delete().eq("id",id);
  if(error)return msg(error.message);
@@ -3463,7 +3503,7 @@ function vParties(type){
    <p class="muted">Add the first one with the form above.</p></div>`}
  </div>`;
 }
-async function saveParty(type,btn){
+async function saveParty(type,btn){if(!auRequireEdit())return;
  const payload={type,name:$("pName").value.trim(),phone:$("pPhone").value.trim(),
   email:$("pEmail").value.trim(),gstin:$("pGstin").value.trim(),
   address:$("pAddress").value.trim(),opening_balance:num($("pOpen").value),
@@ -3475,7 +3515,7 @@ async function saveParty(type,btn){
  if(res.error){btn.disabled=false;return msg(res.error.message)}
  editPartyId="";msg(payload.name+" saved ✅",1);await reload();
 }
-async function deleteParty(id){
+async function deleteParty(id){if(!auRequireEdit())return;
  if(!confirm("Delete "+partyName(id)+"? Their invoices/vouchers will stay, but without the party name."))return;
  const{error}=await sb.from("erp_parties").delete().eq("id",id);
  if(error)return msg(error.message);msg("Deleted ✅",1);await reload()}
@@ -3516,7 +3556,7 @@ function vItems(){
    <p class="muted">Add items above, then pick them on purchase bills to build stock. Sales invoices are service and never reduce stock; use Manual Stock Out when material goes to a project.</p></div>`}
  </div>`;
 }
-async function saveItem(btn){
+async function saveItem(btn){if(!auRequireEdit())return;
  const payload={name:$("iName").value.trim(),hsn:$("iHsn").value.trim(),
   unit:$("iUnit").value.trim()||"Nos",rate:num($("iRate").value),
   gst_percent:num($("iGst").value),opening_stock:num($("iOpen").value)};
@@ -3527,7 +3567,7 @@ async function saveItem(btn){
  if(res.error){btn.disabled=false;return msg(res.error.message)}
  editItemId="";msg(payload.name+" saved ✅",1);await reload();
 }
-async function deleteItem(id){
+async function deleteItem(id){if(!auRequireEdit())return;
  if(!confirm("Delete this item? Past invoice lines will stay as text, but stock tracking for it stops."))return;
  const{error}=await sb.from("erp_items").delete().eq("id",id);
  if(error)return msg(error.message);msg("Deleted ✅",1);await reload()}
@@ -3620,7 +3660,7 @@ function vStockOut(){
    <td class="right"><b>${money(v.val)}</b></td></tr>`).join("")}</tbody></table></div>
   <p class="shareNote">Value = qty × average purchase rate (purchase illenkil item rate).</p></div>`:""}`;
 }
-async function saveStockOut(btn){
+async function saveStockOut(btn){if(!auRequireEdit())return;
  if(stockOutError)return msg("Aadyam Supabase SQL Editor-il schema-stock-out.sql run cheyyu, pinne page refresh cheyyu.");
  const itemId=$("soItem").value,it=items.find(x=>x.id===itemId);
  const qty=num($("soQty").value),project=$("soProject").value.trim();
@@ -3641,7 +3681,7 @@ async function saveStockOut(btn){
  editStockOutId="";msg("Stock out saved ✅ — "+it.name+" × "+qtyFmt(qty)+" → "+project,1);
  await reload();
 }
-async function deleteStockOut(id){
+async function deleteStockOut(id){if(!auRequireEdit())return;
  const so=stockOuts.find(x=>x.id===id);
  if(!confirm("Delete this stock out? Stock will come back."))return;
  const{error}=await sb.from("erp_stock_out").delete().eq("id",id);
@@ -3747,7 +3787,7 @@ function vAssets(){
     <p class="muted">Create one with the form above — machine, vehicle, furniture, computer…</p></div>`}
  </div>`;
 }
-async function saveAsset(btn){
+async function saveAsset(btn){if(!auRequireEdit())return;
  if(assetError)return msg("Aadyam Supabase SQL Editor-il schema-assets.sql run cheyyu, pinne page refresh cheyyu.");
  const payload={name:$("aName").value.trim(),category:$("aCategory").value,
   purchase_date:$("aPurchaseDate").value||null,
@@ -3776,7 +3816,7 @@ async function saveAsset(btn){
  editAssetId="";msg(payload.name+" saved ✅ — Balance Sheet NBV-yilum P&L depreciation-ilum reflect aavum.",1);
  await reload();
 }
-async function deleteAsset(id){
+async function deleteAsset(id){if(!auRequireEdit())return;
  const a=assets.find(x=>x.id===id);
  if(!confirm("Delete this asset? Its depreciation will disappear from P&L and Balance Sheet."))return;
  const{error}=await sb.from("erp_assets").delete().eq("id",id);
@@ -4262,7 +4302,7 @@ function vSettings(){
  <b>Stock</b> = opening stock + purchase qty − manual stock out qty. Sales is service — sales invoice stock kurakkilla, negative stock varilla. Purchase stock Balance Sheet closing stock-il nilkkum.<br>
  Payment / Receipt entry-il outstanding bills/invoices FIFO (oldest first) auto-adjust aavum; select cheytha bill/invoice-inte Paid, Balance, Status automatic update aavum, money oru thavana mathram count aavum.</p></div>`;
 }
-async function saveSettings(btn){
+async function saveSettings(btn){if(!auRequireEdit())return;
  const payload={user_id:user.id,company_name:$("sName").value.trim()||"DEPTO DESIGNS",
   gstin:$("sGstin").value.trim(),phone:$("sPhone").value.trim(),
   email:$("sEmail").value.trim(),state:$("sState").value.trim(),
@@ -4293,6 +4333,293 @@ async function saveSettings(btn){
    :"Settings saved ✅",1);
  render();
 }
+
+/* ============================================================
+   APP-USER BARRIER — second level User ID + Password after
+   Supabase email login. Roles:
+     Super Admin : full app, edit, user management
+     Owner       : viewer only, all modules, no edit
+     Custom User : only modules switched ON by Super Admin;
+                   edit only if Super Admin authorises (can_edit)
+   Passwords are stored only as salted SHA-256 hashes in
+   erp_app_users (schema-app-users.sql). This is an app-level
+   barrier: the underlying Supabase email login still controls
+   data access, so share that login only with trusted people.
+   ============================================================ */
+function auAllModules(){const o={};AU_MODULES.forEach(([k])=>o[k]=true);return o}
+function auNormalize(u){if(!u)return null;const r=u.role||"custom";
+ if(r==="super")return{...u,role:r,modules:auAllModules(),can_edit:true,active:u.active!==false};
+ if(r==="owner")return{...u,role:r,modules:auAllModules(),can_edit:false,active:u.active!==false};
+ const mods={};AU_MODULES.forEach(([k])=>mods[k]=!!(u.modules&&u.modules[k]));
+ return{...u,role:"custom",modules:mods,can_edit:!!u.can_edit,active:u.active!==false}}
+function auIsSuper(){return!!auCurrent&&auCurrent.role==="super"}
+function auCanEditBase(){return!!auCurrent&&(auCurrent.role==="super"||(auCurrent.role==="custom"&&auCurrent.can_edit))}
+function auCanEdit(){return auCanEditBase()||(!!auCurrent&&auEditUnlocked)}
+function auCan(mod){if(!auCurrent)return false;
+ if(auCurrent.role==="super"||auCurrent.role==="owner")return true;
+ return!!(auCurrent.modules&&auCurrent.modules[mod])}
+function auCanTab(t){if(t==="users")return auIsSuper();return auCan(auTabModule(t))}
+function auRequireEdit(){if(auCanEdit())return true;
+ auAskSuperPassword();return false}
+function auRoleLabel(r){return r==="super"?"Super Admin":r==="owner"?"Owner (Viewer Only)":"Custom User"}
+async function auHash(userId,password){
+ const data=new TextEncoder().encode("depto-erp:"+String(userId).trim().toLowerCase()+":"+password);
+ const buf=await crypto.subtle.digest("SHA-256",data);
+ return[...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,"0")).join("")}
+function auClearSession(){auEditUnlocked=false;try{sessionStorage.removeItem("depto_erp_app_user");
+ sessionStorage.removeItem("depto_erp_edit_unlocked")}catch(e){}}
+function auSaveSession(){try{sessionStorage.setItem("depto_erp_app_user",
+ JSON.stringify({user_id:auCurrent.user_id,owner:user?user.id:""}))}catch(e){}}
+function auSessionUserId(){try{const o=JSON.parse(sessionStorage.getItem("depto_erp_app_user")||"null");
+ return o&&(!o.owner||!user||o.owner===user.id)?o.user_id:""}catch(e){return""}}
+
+function buildMenu(){
+ const nav=$("drawerNav");if(!nav)return;
+ nav.innerHTML=MENU.map(([g,its])=>{
+  const vis=its.filter(([k])=>auCanTab(k));
+  if(!vis.length)return"";
+  return(g?`<div class="menuGroup">${g}</div>`:"")+vis.map(([k,t])=>
+   `<button class="menuItem" data-t="${k}" onclick="go('${k}')"><span>${t}</span><span class="chev">›</span></button>`).join("");
+ }).join("");
+}
+function auUpdateHeader(){
+ const box=$("appUserBox");
+ if(box)box.innerHTML=auCurrent?`<b>${esc(auCurrent.user_id)}</b> · ${esc(auRoleLabel(auCurrent.role))}${auCanEditBase()?"":auEditUnlocked?" · Edit authorised (Super Admin)":" · Viewer"} &nbsp;`:"";
+ const lb=$("lockBtn");if(lb)lb.classList.toggle("hidden",!auCurrent||auBypass);
+ document.body.classList.toggle("viewerOnly",!!auCurrent&&!auCanEdit());
+ const b=$("auBanner");
+ if(b){if(auBypass){b.classList.remove("hidden");
+   b.innerHTML="<b>⚠ One-time setup needed for User ID barrier:</b> app-users table Supabase-il illa, athu kondu ippo ningal <b>Super Admin (temporary bypass)</b> aayi app open cheythirikkunnu. Supabase → SQL Editor-il <b>schema-app-users.sql</b> run cheythu refresh cheythaal User ID + Password barrier active aavum. ("+esc(auError)+")";}
+  else{b.classList.add("hidden");b.innerHTML=""}}
+}
+function auShowApp(){
+ $("gateView").classList.add("hidden");$("appView").classList.remove("hidden");
+ $("menuBtn").classList.remove("hidden");$("sectionName").classList.remove("hidden");
+ auUpdateHeader();
+ if(!auCanTab(tab))tab=auCan("dashboard")?"dashboard":(MENU.flatMap(([,its])=>its.map(([k])=>k)).find(k=>auCanTab(k))||"dashboard");
+ render();
+}
+function auShowGate(html){
+ $("appView").classList.add("hidden");$("menuBtn").classList.add("hidden");
+ $("sectionName").classList.add("hidden");closeMenu();
+ $("gateCard").innerHTML=html;$("gateView").classList.remove("hidden");auUpdateHeader();
+ const f=$("gateUserId")||$("setupUserId");if(f)f.focus();
+}
+function auGateHtml(){
+ return `<h2>User Login</h2>
+ <p class="muted">Email login kazhinju. Ini ningalude <b>User ID + Password</b> enter cheyyu. Ningalkku ON cheytha modules mathram open aavum.</p>
+ <label>User ID</label><input id="gateUserId" autocomplete="username" placeholder="User ID"
+   onkeydown="if(event.key==='Enter')$('gatePass').focus()">
+ <label>Password</label><input id="gatePass" type="password" autocomplete="current-password" placeholder="••••••••"
+   onkeydown="if(event.key==='Enter')auUnlock()">
+ <div class="authBtns"><button onclick="auUnlock()">Unlock App</button></div>
+ <div class="gateNote">Super Admin full app open cheyyam. Owner viewer-only aanu. Mattu users-inu Super Admin ON cheytha modules mathram; edit cheyyan Super Admin authorise cheyyanam.</div>`;
+}
+function auSetupHtml(){
+ return `<h2>Create Super Admin</h2>
+ <p class="muted">First-time setup: app-inte <b>Super Admin User ID + Password</b> create cheyyu. Super Admin-inu full app, ella modules, edit, user management ellam kittum.</p>
+ <label>Super Admin Name</label><input id="setupName" placeholder="Name">
+ <label>User ID</label><input id="setupUserId" autocomplete="username" placeholder="e.g. admin">
+ <label>Password</label><input id="setupPass" type="password" autocomplete="new-password" placeholder="Minimum 4 characters">
+ <label>Confirm Password</label><input id="setupPass2" type="password" autocomplete="new-password" placeholder="Same password again"
+   onkeydown="if(event.key==='Enter')auCreateSuperAdmin()">
+ <div class="authBtns"><button onclick="auCreateSuperAdmin()">Create Super Admin &amp; Open App</button></div>
+ <div class="gateNote">Ithu app-level barrier aanu. Supabase email login aanu data access control cheyyunnathu — aa login viswasam ulla aalukalkku mathram kodukku. App users modules/edit app-inte ullil control cheyyum.</div>`;
+}
+async function auLoadUsers(){
+ const{data,error}=await sb.from("erp_app_users").select("*").order("created_at",{ascending:true});
+ if(error)throw error;auUsers=(data||[]).map(auNormalize);return auUsers;
+}
+async function auInit(){
+ auBypass=false;auError="";
+ try{await auLoadUsers()}
+ catch(e){auError=(e&&e.message)||String(e);auUsers=[];auBypass=true;
+  auCurrent=auNormalize({user_id:"super-admin",name:"Super Admin",role:"super",active:true});
+  auShowApp();return}
+ if(!auUsers.length){auCurrent=null;auShowGate(auSetupHtml());return}
+ const sid=auSessionUserId();
+ const found=sid?auUsers.find(u=>u.active&&u.user_id.toLowerCase()===String(sid).toLowerCase()):null;
+ if(found){auCurrent=found;try{auEditUnlocked=sessionStorage.getItem("depto_erp_edit_unlocked")==="1"}catch(e){}
+  auShowApp();return}
+ auCurrent=null;auClearSession();auShowGate(auGateHtml());
+}
+async function auCreateSuperAdmin(){
+ const name=$("setupName").value.trim(),uid=$("setupUserId").value.trim();
+ const p1=$("setupPass").value,p2=$("setupPass2").value;
+ if(!uid)return msg("User ID enter cheyyu.");
+ if(p1.length<4)return msg("Password minimum 4 characters venam.");
+ if(p1!==p2)return msg("Password-um confirm password-um same alla.");
+ const hash=await auHash(uid,p1);
+ const{data,error}=await sb.from("erp_app_users").insert(
+  {user_id:uid,name:name||uid,password_hash:hash,role:"super",modules:auAllModules(),can_edit:true,active:true})
+  .select().single();
+ if(error)return msg(error.message);
+ auUsers=[auNormalize(data)];auCurrent=auUsers[0];auSaveSession();
+ msg("Super Admin created ✅ Ini Menu → Settings → User Management-il Owner / users create cheyyam.",1);
+ tab="dashboard";auShowApp();
+}
+async function auUnlock(){
+ const uid=$("gateUserId").value.trim(),pass=$("gatePass").value;
+ if(!uid||!pass)return msg("User ID-um Password-um enter cheyyu.");
+ const found=auUsers.find(u=>u.user_id.toLowerCase()===uid.toLowerCase());
+ if(!found||!found.active)return msg("User ID / Password correct alla, allenkil user inactive aanu.");
+ const hash=await auHash(found.user_id,pass);
+ if(hash!==found.password_hash)return msg("User ID / Password correct alla.");
+ auCurrent=found;auSaveSession();tab="dashboard";
+ msg("Welcome, "+(found.name||found.user_id)+" ("+auRoleLabel(found.role)+")",1);auShowApp();
+}
+function auLock(){
+ if(auBypass)return msg("Setup SQL run cheyyunnathu vare bypass mode aanu.");
+ auCurrent=null;auClearSession();auShowGate(auGateHtml());
+ msg("Locked. Vere User ID vechu login cheyyam.",1);
+}
+/* Viewer / no-edit enforcement across ERP + Staff */
+function auApplyRestrictions(){
+ auUpdateHeader();
+ /* Edit/Delete/Save buttons stay VISIBLE for viewer users. Clicking one
+    asks for the Super Admin password (see auAskSuperPassword); correct
+    password authorises editing for this session until Lock. Inputs stay
+    usable so a form can be filled, but every save/delete handler is
+    guarded by auRequireEdit(). */
+}
+/* Super Admin password prompt: authorises editing for this session. */
+function auAskSuperPassword(){
+ if(auCanEdit())return;
+ let m=$("auPwModal");
+ if(!m){m=document.createElement("div");m.id="auPwModal";
+  m.style.cssText="position:fixed;inset:0;background:rgba(6,53,27,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:18px";
+  m.innerHTML=`<div style="background:#fff;border-radius:20px;max-width:420px;width:100%;padding:26px;box-shadow:0 24px 60px rgba(0,0,0,.25)">
+   <h3 style="margin:0 0 6px;color:var(--green)">Super Admin Password</h3>
+   <p class="muted">Edit / Delete cheyyan Super Admin password venam. Correct password koduthaal ee session-il (Lock cheyyunnathu vare) editing authorised aavum.</p>
+   <label>Super Admin Password</label>
+   <input id="auPwInput" type="password" autocomplete="current-password" placeholder="••••••••"
+     onkeydown="if(event.key==='Enter')auVerifySuperPassword()">
+   <div class="authBtns"><button onclick="auVerifySuperPassword()">Authorise Editing</button>
+   <button class="ghost" onclick="auClosePwModal()">Cancel</button></div></div>`;
+  document.body.appendChild(m);}
+ m.style.display="flex";const i=$("auPwInput");i.value="";setTimeout(()=>i.focus(),50);
+}
+function auClosePwModal(){const m=$("auPwModal");if(m)m.style.display="none"}
+async function auVerifySuperPassword(){
+ const pass=$("auPwInput").value;if(!pass)return msg("Super Admin password enter cheyyu.");
+ const supers=auUsers.filter(u=>u.role==="super"&&u.active);
+ for(const su of supers){if(await auHash(su.user_id,pass)===su.password_hash){
+  auEditUnlocked=true;
+  try{sessionStorage.setItem("depto_erp_edit_unlocked","1")}catch(e){}
+  auClosePwModal();auUpdateHeader();render();
+  msg("✅ Super Admin authorised — ee session-il editing open aanu. Ippo Edit / Delete / Save veendum click cheyyu. Lock cheythaal veendum password chodikkum.",1);
+  return}}
+ msg("Super Admin password correct alla. Editing blocked aanu.");
+}
+/* Intercept Edit/Delete/Save/Create clicks for non-authorised users. */
+document.addEventListener("click",function(e){
+ if(!auCurrent||auCanEdit())return;
+ const b=e.target.closest?e.target.closest("button,a"):null;if(!b)return;
+ if(b.closest("#auPwModal")||b.closest("#gateView")||b.closest("header")||b.closest("#drawer"))return;
+ const oc=(b.getAttribute("onclick")||"").toLowerCase(),tx=(b.textContent||"").trim().toLowerCase();
+ if(/print|pdf|share|mail|whatsapp|view|back|close|download sample|cancel/.test(oc+" "+tx))return;
+ if(/edit|delete|save|create|add|convert|apply import|new |\+/.test(oc+" "+tx)
+    ||/^(save|delete|edit|create)/.test(oc)){
+  e.preventDefault();e.stopPropagation();auAskSuperPassword();}
+},true);
+/* ---------- USER MANAGEMENT (Super Admin only) ---------- */
+function auModulesHtml(selected,disabled){
+ return `<div class="modGrid">${AU_MODULES.map(([k,label])=>
+  `<label class="modToggle"><input type="checkbox" class="auMod" value="${k}" ${selected&&selected[k]?"checked":""} ${disabled?"disabled":""}> ${label}</label>`).join("")}</div>`;
+}
+function vUsers(){
+ if(!auIsSuper())return emptyState("Super Admin only","User Management Super Admin-inu mathram aanu.");
+ if(auBypass)return `<div class="card emptyState"><div class="emptyTitle">⚠ One-time setup needed</div>
+  <p class="muted">Supabase → SQL Editor-il <b>schema-app-users.sql</b> run cheythu refresh cheyyu. Athinu shesham Super Admin create cheyyanum users manage cheyyanum pattum.</p>
+  <p class="muted">${esc(auError)}</p></div>`;
+ const edit=auEditId?auUsers.find(u=>u.id===auEditId):null;
+ const role=edit?edit.role:"custom";
+ const rows=auUsers.map(u=>`<tr data-search="${esc((u.user_id+" "+(u.name||"")+" "+u.role).toLowerCase())}">
+  <td><b>${esc(u.user_id)}</b><div class="muted">${esc(u.name||"")}</div></td>
+  <td><span class="rolePill ${u.role==="owner"?"owner":u.role==="custom"?"custom":""}">${auRoleLabel(u.role)}</span></td>
+  <td>${u.role==="custom"?AU_MODULES.filter(([k])=>u.modules[k]).map(([,l])=>l.split(" (")[0]).join(", ")||"—":"All modules"}</td>
+  <td>${auNormalize(u).can_edit?"✅ Edit":"👁 Viewer only"}</td>
+  <td>${u.active?"Active":"<b style='color:#c0392b'>Inactive</b>"}</td>
+  <td style="white-space:nowrap"><button class="ghost small" onclick="auEditUser('${u.id}')">Edit</button>
+   <button class="ghost small" onclick="auToggleActive('${u.id}')">${u.active?"Deactivate":"Activate"}</button>
+   <button class="ghost small" onclick="auDeleteUser('${u.id}')">Delete</button></td></tr>`).join("");
+ return `<div class="card"><h3 style="margin-top:0">${edit?"Edit User — "+esc(edit.user_id):"Create App User"}</h3>
+ <p class="muted">Super Admin: full app + edit + user management. Owner: viewer only, all modules. Custom User: ON cheytha modules mathram; <b>Can Edit</b> ON cheythaal mathram edit cheyyam (Super Admin authorisation).</p>
+ <div class="grid">
+  <div><label>User ID</label><input id="auFUserId" value="${edit?esc(edit.user_id):""}" ${edit?"readonly":""} placeholder="e.g. owner / staff1"></div>
+  <div><label>Name</label><input id="auFName" value="${edit?esc(edit.name||""):""}" placeholder="Name"></div>
+  <div><label>Role</label><select id="auFRole" onchange="auRoleChanged()">
+   <option value="super" ${role==="super"?"selected":""}>Super Admin</option>
+   <option value="owner" ${role==="owner"?"selected":""}>Owner (Viewer Only)</option>
+   <option value="custom" ${role==="custom"?"selected":""}>Custom User</option></select></div>
+  <div><label>${edit?"New Password (reset — blank = keep old)":"Password"}</label>
+   <input id="auFPass" type="password" autocomplete="new-password" placeholder="${edit?"Leave blank to keep":"Minimum 4 characters"}"></div>
+ </div>
+ <div id="auModWrap"><label>Modules ON / OFF</label>
+ ${auModulesHtml(edit?edit.modules:{dashboard:true},role!=="custom")}
+ <label class="modToggle" style="max-width:420px"><input type="checkbox" id="auFCanEdit" ${edit&&edit.can_edit?"checked":""} ${role!=="custom"?"disabled":""}>
+  Can Edit — Super Admin authorise cheyyunnu</label></div>
+ <div class="rowBtns" style="margin-top:16px">
+  <button onclick="auSaveUser(this)">${edit?"Save User":"Create User"}</button>
+  ${edit?`<button class="ghost" onclick="auEditId='';render()">Cancel</button>`:""}
+ </div>
+ <div class="gateNote">Ithu app-level barrier aanu. Supabase email login aanu data access control cheyyunnathu — aa login viswasam ulla aalukalkku mathram kodukku. App users modules/edit app-inte ullil control cheyyum. Password hash aayi mathram save aavum.</div>
+ </div>
+ <div class="card"><h3 style="margin-top:0">App Users (${auUsers.length})</h3>
+ ${searchBox("Search users…")}
+ <div class="scroll"><table><thead><tr><th>User ID</th><th>Role</th><th>Modules</th><th>Edit</th><th>Status</th><th></th></tr></thead>
+ <tbody>${rows||'<tr><td colspan="6" class="muted">No users yet.</td></tr>'}</tbody></table></div></div>`;
+}
+function auRoleChanged(){
+ const role=$("auFRole").value,custom=role==="custom";
+ document.querySelectorAll(".auMod").forEach(c=>{c.disabled=!custom;if(!custom)c.checked=true});
+ const ce=$("auFCanEdit");ce.disabled=!custom;ce.checked=role==="super";
+}
+function auEditUser(id){auEditId=id;render();window.scrollTo({top:0,behavior:"smooth"})}
+async function auSaveUser(btn){
+ if(!auIsSuper())return msg("Super Admin mathram users manage cheyyam.");
+ const uid=$("auFUserId").value.trim(),name=$("auFName").value.trim(),role=$("auFRole").value;
+ const pass=$("auFPass").value;
+ if(!uid)return msg("User ID enter cheyyu.");
+ const dup=auUsers.find(u=>u.user_id.toLowerCase()===uid.toLowerCase()&&u.id!==auEditId);
+ if(dup)return msg("Ee User ID already und.");
+ if(!auEditId&&pass.length<4)return msg("Password minimum 4 characters venam.");
+ if(auEditId&&pass&&pass.length<4)return msg("Password minimum 4 characters venam.");
+ const mods={};document.querySelectorAll(".auMod").forEach(c=>mods[c.value]=c.checked);
+ const payload={user_id:uid,name:name||uid,role,
+  modules:role==="custom"?mods:auAllModules(),
+  can_edit:role==="super"?true:role==="owner"?false:$("auFCanEdit").checked,active:true};
+ if(pass)payload.password_hash=await auHash(uid,pass);
+ btn.disabled=true;
+ const res=auEditId?await sb.from("erp_app_users").update(payload).eq("id",auEditId)
+                   :await sb.from("erp_app_users").insert(payload);
+ btn.disabled=false;
+ if(res.error)return msg(res.error.message);
+ await auLoadUsers();
+ if(auCurrent){const me=auUsers.find(u=>u.id===auCurrent.id);if(me)auCurrent=me}
+ auEditId="";msg("User saved ✅",1);render();
+}
+function auLastSuper(u){return u.role==="super"&&auUsers.filter(x=>x.role==="super"&&x.active).length<=1}
+async function auToggleActive(id){
+ if(!auIsSuper())return msg("Super Admin mathram.");
+ const u=auUsers.find(x=>x.id===id);if(!u)return;
+ if(u.active&&auCurrent&&u.id===auCurrent.id)return msg("Ningalude thanne user deactivate cheyyan pattilla.");
+ if(u.active&&auLastSuper(u))return msg("Last Super Admin deactivate cheyyan pattilla.");
+ const{error}=await sb.from("erp_app_users").update({active:!u.active}).eq("id",id);
+ if(error)return msg(error.message);
+ await auLoadUsers();msg(u.active?"User deactivated.":"User activated ✅",1);render();
+}
+async function auDeleteUser(id){
+ if(!auIsSuper())return msg("Super Admin mathram.");
+ const u=auUsers.find(x=>x.id===id);if(!u)return;
+ if(auCurrent&&u.id===auCurrent.id)return msg("Ningalude thanne user delete cheyyan pattilla.");
+ if(auLastSuper(u))return msg("Last Super Admin delete cheyyan pattilla.");
+ if(!confirm("Delete user "+u.user_id+"?"))return;
+ const{error}=await sb.from("erp_app_users").delete().eq("id",id);
+ if(error)return msg(error.message);
+ await auLoadUsers();if(auEditId===id)auEditId="";msg("User deleted.",1);render();
+}
+
 </script>
 <script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}))}</script>
 </body></html>
