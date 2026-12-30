@@ -807,7 +807,8 @@ const DEFAULT_SETTINGS={company_name:"DEPTO DESIGNS",gstin:"29NIWPS0313B2ZU",
  ifsc:"FDRL0001894",account_holder:"DEPTO DESIGNS",terms:DEFAULT_TERMS,
  logo_data:"",qr_data:"",accent_color:"#06351b",header_style:"center",
  show_logo:true,show_bank:true,show_qr:true,show_terms:true,show_signature:true,show_words:true,
- opening_cash:0,opening_bank:0};
+ opening_cash:0,opening_bank:0,opening_capital:0,opening_loans:0,
+ opening_stock_value:0,opening_as_on:"",period_lock_date:"",doc_sequences:{}};
 let tmpLogoData=null,tmpQrData=null;
 let user=null,parties=[],items=[],invoices=[],invItems=[],vouchers=[],settings={...DEFAULT_SETTINGS};
 let quotations=[],qItems=[],salesOrders=[],soItems=[],docsError="";
@@ -816,6 +817,9 @@ let stockOuts=[],stockOutError="",editStockOutId="",stockOutProjectFilter="";
 let assets=[],assetError="",editAssetId="",viewAssetId="";
 let projProfitProject="";
 let projects=[],projectError="",editProjectId="",projectForm=null,projectStatusFilter="all";
+let salaryPostings=[],salaryPostingError="";
+let creditNotes=[],creditNoteError="",cnForm=null;
+let auditLog=[],auditLogError="";
 let reminderAgeFilter="all";
 /* Drill-down navigation stack: entries snapshot view+month+filters so
    "Back" returns to the exact report (e.g. Balance Sheet, same month). */
@@ -841,7 +845,7 @@ const AU_MODULES=[["dashboard","Dashboard"],["sales","Sales"],["quotations","Quo
  ["staff","Staff"],["reports","Reports"],["masters","Masters"],["settings","Settings"]];
 const AU_TAB_MODULE={dashboard:"dashboard",sales:"sales",newSales:"sales",invoiceView:"sales",
  quotations:"quotations",newQuotation:"quotations",quotationView:"quotations",workProgress:"sales",
- salesOrders:"salesOrders",newSalesOrder:"salesOrders",salesOrderView:"salesOrders",
+ salesOrders:"salesOrders",newSalesOrder:"salesOrders",salesOrderView:"salesOrders",creditNotes:"sales",
  purchase:"purchase",newPurchase:"purchase",stockOut:"stockOut",
  receipts:"money",payments:"money",expenses:"money",journals:"money",journalView:"money",
  voucherForm:"money",cashbook:"money",bankbook:"money",reminders:"money",assets:"assets",assetView:"assets",
@@ -866,7 +870,14 @@ function inSelMonth(dateStr){const{y,m}=selYM();return (dateStr||"").startsWith(
 function monthEndStr(y,m){return monthKeyOf(y,m)+"-"+String(new Date(y,m+1,0).getDate()).padStart(2,"0")}
 function monthLabelText(){const{y,m}=selYM();return MONTHS[m]+" "+y}
 function dateStrOf(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
-function addDaysStr(s,n){const d=new Date(s+"T00:00:00");d.setDate(d.getDate()+n);return dateStrOf(d)}
+function addDaysStr(s,n){
+ /* addDaysStr("2026-04-01",-1) -> "2026-03-31";
+    addDaysStr(7) -> today + 7 days (quotation/order defaults).
+    NOTE: this used to be defined twice with different signatures,
+    the second silently overriding the first and breaking every
+    addDaysStr(date,-1) call (Inventory/ledger opening dates). */
+ if(n===undefined){const d=new Date();d.setDate(d.getDate()+num(s));return dateStrOf(d)}
+ const d=new Date(s+"T00:00:00");d.setDate(d.getDate()+n);return dateStrOf(d)}
 function repRange(){
  if(!repRangeTouched&&(tab==="pl"||tab==="bs")){const{y,m}=selYM();
   return{from:(m>=3?y:y-1)+"-04-01",to:monthEndStr(y,m)}}
@@ -966,7 +977,7 @@ sb.auth.onAuthStateChange(async(event,session)=>{
 /* ---------- MENU ---------- */
 const MENU=[
  ["Dashboard",[["dashboard","Dashboard"]]],
- ["Sales",[["sales","Sales Invoices"],["newSales","New Sales Invoice"],["quotations","Quotations"],["newQuotation","New Quotation"],["salesOrders","Sales Orders"],["newSalesOrder","New Sales Order"],["workProgress","Work Progress"]]],
+ ["Sales",[["sales","Sales Invoices"],["newSales","New Sales Invoice"],["quotations","Quotations"],["newQuotation","New Quotation"],["salesOrders","Sales Orders"],["newSalesOrder","New Sales Order"],["creditNotes","Credit / Debit Notes"],["workProgress","Work Progress"]]],
  ["Purchase",[["purchase","Purchase Bills"],["newPurchase","New Purchase"],["stockOut","Manual Stock Out"]]],
  ["Money",[["receipts","Receipts"],["payments","Payments"],["reminders","Payment Reminders"],["expenses","Expenses"],["journals","Journal Entries"],["cashbook","Cash Book"],["bankbook","Bank Book"]]],
  ["Masters",[["customers","Customers"],["suppliers","Suppliers"],["items","Items / Stock"]]],
@@ -994,6 +1005,7 @@ function go(t){
  else if(t==="newQuotation")startDoc("quotation");
  else if(t==="newSalesOrder")startDoc("order");
  else if(t==="newPurchase")startInvoice("purchase");
+ else if(t==="creditNotes"&&(!cnForm||cnForm.viewId))startCreditNote("credit");
  else if(t==="receipts")voucherType="receipt";
  else if(t==="payments")voucherType="payment";
  else if(t==="expenses")voucherType="expense";
@@ -1054,9 +1066,9 @@ function clearDrillFilters(){recPayFilter="";expenseCatFilter="";listPeriod=null
 function filterChipHtml(label){
  return `<div class="filterChip noPrint"><span>${esc(label)}</span>
   <button class="ghost" onclick="clearDrillFilters()">✕ Clear filter</button></div>`}
-const MONTH_TABS=["stStaff","stAttendance","stOvertime","stAdvances","stSalary","stTotalPayable","stPayslip","stMonthlyReport","stAttendanceReport","stStaffList","stImport","stSettings","dashboard","sales","purchase","stockOut","quotations","salesOrders","receipts","payments","expenses","journals","assets","workProgress"];
+const MONTH_TABS=["creditNotes","stStaff","stAttendance","stOvertime","stAdvances","stSalary","stTotalPayable","stPayslip","stMonthlyReport","stAttendanceReport","stStaffList","stImport","stSettings","dashboard","sales","purchase","stockOut","quotations","salesOrders","receipts","payments","expenses","journals","assets","workProgress"];
 const REPORT_TABS=["pl","bs","projectProfit","inventory","depreciation","statement","recpay","gst","daybook","ledgerDetail","cashbook","bankbook"];
-const LIST_TABS=["sales","purchase","stockOut","quotations","salesOrders","receipts","payments","expenses","journals"];
+const LIST_TABS=["sales","purchase","stockOut","quotations","salesOrders","receipts","payments","expenses","journals","creditNotes"];
 /* Standard Month/Year selector shown at the top of each section that
    uses month/year (not a global bar, not on forms/view/print pages). */
 function monthBarHtml(){
@@ -1116,7 +1128,7 @@ function render(){
   customers:()=>vParties("customer"),suppliers:()=>vParties("supplier"),items:vItems,
   stockOut:vStockOut,assets:vAssets,assetView:vAssetView,pl:vPL,bs:vBS,projectProfit:vProjectProfit,inventory:vInventory,depreciation:vDepreciation,statement:vStatement,recpay:vRecPay,gst:vGST,daybook:vDayBook,ledgerDetail:vLedgerDetail,settings:vSettings,users:vUsers,backup:vBackup,
   stStaff:()=>stView(stVStaff),stAttendance:()=>stView(stVAtt),stOvertime:()=>stView(stVOT),
-  stAdvances:()=>stView(stVAdv),stSalary:()=>stView(stVSalary),stTotalPayable:()=>stView(stVTotal),
+  stAdvances:()=>stView(stVAdv),stSalary:()=>stView(stVSalary),stTotalPayable:()=>stView(stVTotal),creditNotes:vCreditNotes,
   stPayslip:()=>stView(stVPayslip),stMonthlyReport:()=>stView(stVReport),
   stAttendanceReport:()=>stView(stVAttReport),stStaffList:()=>stView(stVStaffList),
   stImport:()=>stView(stVImport),stSettings:()=>stView(stVSettings)};
@@ -1175,7 +1187,33 @@ async function stLoadMonthData(){const mk=stMonthKey();
  stPayData={};(p.data||[]).forEach(r=>stPayData[r.staff_id]=r);}
 function stErrorHtml(){return `<div class="card emptyState"><div class="emptyTitle">Staff section setup needed</div><p class="muted">Staff data load cheyyan pattiyilla: ${esc(stStaffError)} — staff tables (staff, attendance, overtime, advances, adjustments, payments, settings) Supabase-il undo ennu check cheyyu. Bakki ERP sections work cheyyum.</p></div>`}
 function stView(fn){return stStaffError?stErrorHtml():fn()}
-function stMonthNetPayable(){return stStaffData.reduce((t,s)=>t+stCalc(s).net,0)}
+/* ---------- Staff resign / soft-delete ----------
+   Resigned staff are NEVER hard-deleted when they have records:
+   status='Resigned', leaving_date, is_active=false
+   (schema-soft-delete.sql; graceful message if columns missing).
+   They stay visible in attendance / OT / advances / salary /
+   payslip / reports for months up to and including the leaving
+   month (e.g. resign 15-Dec: December salary/payslip normal,
+   January onwards they do not appear and new entries after the
+   leaving date are blocked). Past data is never lost. */
+function stIsResigned(st){
+ return !!st&&(st.status==="Resigned"||st.is_active===false||st.active===false)}
+function stStaffVisibleInMonth(st,mk){
+ if(!stIsResigned(st))return true;
+ mk=mk||stMonthKey();
+ if(st.leaving_date)return mk<=String(st.leaving_date).slice(0,7);
+ /* resigned but no leaving date recorded: keep past months,
+    hide current and future months */
+ return mk<todayStr().slice(0,7)}
+function stStaffForMonth(mk){
+ return stStaffData.filter(st=>stStaffVisibleInMonth(st,mk))}
+function stActiveStaff(){return stStaffData.filter(st=>!stIsResigned(st))}
+function stStatusLabel(st){
+ return stIsResigned(st)
+  ?"Resigned"+(st.leaving_date?" · "+fmtDate(st.leaving_date):"")
+  :"Active"}
+function stMonthNetPayable(){
+ return stStaffForMonth().reduce((t,s)=>t+stCalc(s).net,0)}
 
 /* ---------- CALC ---------- */
 function stCalc(s){let paid=0,present=0,leave=0,half=0,absent=0,wo=0,otHrs=0;
@@ -1238,14 +1276,22 @@ function stVStaff(){return `<div class="card"><h3 style="margin-top:0">Add Staff
  <div><label>Basic Salary (₹/month) *</label><input id="stBasic" type="number" min="0" style="width:100%"></div>
  <div><label>Manual OT Rate (₹/hr, optional)</label><input id="stOT" type="number" min="0" style="width:100%"></div></div>
  <button style="margin-top:14px" onclick="stAddStaff()">Add Staff</button></div>
- <div class="card scroll"><h3 style="margin-top:0">Staff Master (${stStaffData.length})</h3>
- <table><tr><th>Name</th><th>Designation</th><th>Department</th><th>Basic Salary</th><th>Manual OT Rate</th><th></th></tr>
+ <div class="card scroll"><h3 style="margin-top:0">Staff Master (${stActiveStaff().length} active${stStaffData.length-stActiveStaff().length?" · "+(stStaffData.length-stActiveStaff().length)+" resigned":""})</h3>
+ <p class="muted">Staff resign cheythaal <b>Resign / Deactivate</b> click cheythu leaving date kodukku —
+ past attendance, OT, advances, salary, payslip, reports onnum delete aavilla.
+ Leaving month vare ellaam kaanum, athinu shesham ulla month-ukalil staff varilla.
+ Records ulla staff-ine hard Delete cheyyan pattilla.</p>
+ <table><tr><th>Name</th><th>Designation</th><th>Department</th><th>Basic Salary</th><th>Manual OT Rate</th><th>Status</th><th></th></tr>
  ${stStaffData.map(s=>`<tr><td><input value="${esc(s.name)}" onchange="stUpdStaff('${s.id}','name',this.value)"></td>
  <td><input value="${esc(s.designation||"")}" onchange="stUpdStaff('${s.id}','designation',this.value)"></td>
  <td><input value="${esc(s.department||"")}" onchange="stUpdStaff('${s.id}','department',this.value)"></td>
  <td><input type="number" value="${s.basic_salary}" style="width:110px" onchange="stUpdStaff('${s.id}','basic_salary',this.value)"></td>
  <td><input type="number" value="${s.manual_ot_rate??""}" style="width:110px" onchange="stUpdStaff('${s.id}','manual_ot_rate',this.value)"></td>
- <td><button class="danger small" onclick="stDelStaff('${s.id}')">Delete</button></td></tr>`).join("")}</table></div>`}
+ <td>${stIsResigned(s)?`<span class="pill unpaid">${esc(stStatusLabel(s))}</span>`:`<span class="pill paid">Active</span>`}</td>
+ <td style="white-space:nowrap">${stIsResigned(s)
+   ?`<button class="small ghost" onclick="stReactivateStaff('${s.id}')">Reactivate</button>`
+   :`<button class="small ghost" onclick="stResignStaff('${s.id}')">Resign / Deactivate</button>`}
+ <button class="danger small" onclick="stDelStaff('${s.id}')">Delete</button></td></tr>`).join("")}</table></div>`}
 async function stAddStaff(){if(!auRequireEdit())return;const name=$("stName").value.trim();if(!name)return msg("Enter staff name.");
  const{error}=await sb.from("staff").insert({name,designation:$("stDes").value.trim(),department:$("stDep").value.trim(),
  basic_salary:num($("stBasic").value),manual_ot_rate:$("stOT").value?num($("stOT").value):null});
@@ -1253,14 +1299,76 @@ async function stAddStaff(){if(!auRequireEdit())return;const name=$("stName").va
 async function stUpdStaff(id,f,v){if(!auRequireEdit())return;const val=(f==="basic_salary")?num(v):(f==="manual_ot_rate"?(v?num(v):null):v);
  const{error}=await sb.from("staff").update({[f]:val}).eq("id",id);if(error)return msg(error.message);
  const s=stStaffData.find(x=>x.id===id);if(s)s[f]=val;msg("Saved.",1)}
-async function stDelStaff(id){if(!auRequireEdit())return;if(!confirm("Delete this staff and their records?"))return;
- const{error}=await sb.from("staff").delete().eq("id",id);if(error)return msg(error.message);stLoadAll()}
+async function stStaffHasRecords(id){
+ for(const t of["attendance","overtime","advances","adjustments","payments"]){
+  const{data,error}=await sb.from(t).select("id").eq("staff_id",id).limit(1);
+  if(error)throw error;
+  if(data&&data.length)return t;
+ }
+ return ""}
+async function stResignStaff(id){
+ if(!auRequireEdit())return;
+ const st=stStaffData.find(x=>x.id===id);if(!st)return;
+ const date=prompt("Leaving / resign date for "+st.name+" (YYYY-MM-DD):",todayStr());
+ if(date===null)return;
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date.trim()))
+  return msg("Date YYYY-MM-DD format-il kodukku, e.g. 2026-12-15.");
+ const leaving=date.trim();
+ if(!confirm(st.name+" resign / deactivate cheyyano?\n\nLeaving date: "+fmtDate(leaving)
+   +"\n\nPast attendance, OT, advances, salary, payslip, reports delete aavilla. "
+   +fmtDate(leaving).split(" ").slice(1).join(" ")
+   +" month vare ellaam kaanum; athinu shesham ulla month-ukalil ee staff varilla."))return;
+ const{error}=await sb.from("staff")
+  .update({status:"Resigned",leaving_date:leaving,is_active:false}).eq("id",id);
+ if(error){
+  if(isMissingColumnError(error))
+   return msg("Resign save aayilla — Supabase SQL Editor-il schema-soft-delete.sql run cheyyu, pinne refresh cheyyu.");
+  return msg(error.message)}
+ await logAudit("edit","staff",id,st.name,
+  "Staff resigned / deactivated — "+st.name+", leaving "+leaving,null);
+ msg(st.name+" resigned ✅ Leaving "+fmtDate(leaving)
+  +" — past records safe aanu, next month muthal list-il varilla.",1);
+ stLoadAll();
+}
+async function stReactivateStaff(id){
+ if(!auRequireEdit())return;
+ const st=stStaffData.find(x=>x.id===id);if(!st)return;
+ if(!confirm(st.name+" veendum Active aakkamo?"))return;
+ const{error}=await sb.from("staff")
+  .update({status:"Active",leaving_date:null,is_active:true}).eq("id",id);
+ if(error){
+  if(isMissingColumnError(error))
+   return msg("Reactivate save aayilla — Supabase SQL Editor-il schema-soft-delete.sql run cheyyu.");
+  return msg(error.message)}
+ msg(st.name+" Active aayi ✅",1);stLoadAll();
+}
+async function stDelStaff(id){
+ if(!auRequireEdit())return;
+ const st=stStaffData.find(x=>x.id===id);if(!st)return;
+ let has="";
+ try{has=await stStaffHasRecords(id)}
+ catch(e){return msg("Records check cheyyan pattiyilla: "+e.message)}
+ if(has){
+  if(confirm(st.name+"-inu "+has+" records und — hard delete cheythaal past data pokum, "
+    +"athu kondu delete blocked aanu.\n\nPakaram Resign / Deactivate cheyyano? "
+    +"Past salary/payslip/reports safe aayi nilkkum."))
+   return stResignStaff(id);
+  return;
+ }
+ if(!confirm("Delete "+st.name+"? Ee staff-inu oru records-um illa, "
+   +"athu kondu permanent delete safe aanu."))return;
+ const{error}=await sb.from("staff").delete().eq("id",id);
+ if(error)return msg(error.message);
+ await logAudit("delete","staff",id,st.name,
+  "Hard-deleted staff with no records — "+st.name,null);
+ msg("Deleted ✅",1);stLoadAll();
+}
 
 /* Attendance */
 function stVAtt(){if(!stStaffData.length)return stNeedStaff();const D=stDaysInMonth();let head="<th>Staff</th>";
  for(let d=1;d<=D;d++)head+=`<th class="center dayHead">${d}<span>${stDayName(d)}</span></th>`;
  head+='<th class="center pinRight">Paid Days</th>';
- const rows=stStaffData.map(s=>{let cells="";for(let d=1;d<=D;d++){const v=stAttData[s.id+"_"+d]||"";
+ const rows=stStaffForMonth().map(s=>{let cells="";for(let d=1;d<=D;d++){const v=stAttData[s.id+"_"+d]||"";
   cells+=`<td class="att ${v}"><select onchange="stSetAtt('${s.id}',${d},this.value,this)">
   ${["","P","H","L","A","WO"].map(o=>`<option ${o===v?"selected":""}>${o}</option>`).join("")}</select></td>`}
   return `<tr><td><b>${esc(s.name)}</b></td>${cells}<td class="center pinRight paidCell"><b>${stCalc(s).paid}</b></td></tr>`}).join("");
@@ -1270,6 +1378,12 @@ function stVAtt(){if(!stStaffData.length)return stNeedStaff();const D=stDaysInMo
  ${stGridNav("attGrid")}
  <div class="scroll gridScroll" id="attGrid"><table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div></div>`}
 async function stSetAtt(id,d,v,el){if(!auRequireEdit())return;const mk=stMonthKey(),prev=stAttData[id+"_"+d]||"";
+ const stA=stStaffData.find(x=>x.id===id);
+ if(v&&stA&&stIsResigned(stA)&&stA.leaving_date
+   &&(mk+"-"+String(d).padStart(2,"0"))>stA.leaving_date){
+  if(el)el.value=prev;
+  return msg(stA.name+" resign cheythathu "+fmtDate(stA.leaving_date)
+   +" aanu — athinu shesham attendance mark cheyyan pattilla. Past records safe aanu.")}
  if(!v){const{error}=await sb.from("attendance").delete().eq("staff_id",id).eq("month",mk).eq("day",d);
   if(error){if(el)el.value=prev;return msg(error.message)}delete stAttData[id+"_"+d]}
  else{const{error}=await sb.from("attendance").upsert({staff_id:id,month:mk,day:d,status:v},
@@ -1284,7 +1398,7 @@ async function stSetAtt(id,d,v,el){if(!auRequireEdit())return;const mk=stMonthKe
 function stVOT(){if(!stStaffData.length)return stNeedStaff();const D=stDaysInMonth();let head="<th>Staff</th>";
  for(let d=1;d<=D;d++)head+=`<th class="center dayHead">${d}<span>${stDayName(d)}</span></th>`;
  head+='<th class="center pinRight">Total Hrs</th>';
- const rows=stStaffData.map(s=>{let cells="";for(let d=1;d<=D;d++){const v=stOtData[s.id+"_"+d]??"";
+ const rows=stStaffForMonth().map(s=>{let cells="";for(let d=1;d<=D;d++){const v=stOtData[s.id+"_"+d]??"";
   cells+=`<td class="ot"><input type="number" min="0" step="0.5" value="${v}" onchange="stSetOT('${s.id}',${d},this.value,this)"></td>`}
   return `<tr><td><b>${esc(s.name)}</b></td>${cells}<td class="center pinRight totalCell"><b>${stCalc(s).otHrs}</b></td></tr>`}).join("");
  return `<div class="card"><h3 style="margin-top:0">Daily Overtime (hours)</h3>
@@ -1292,6 +1406,12 @@ function stVOT(){if(!stStaffData.length)return stNeedStaff();const D=stDaysInMon
  ${stGridNav("otGrid")}
  <div class="scroll gridScroll" id="otGrid"><table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div></div>`}
 async function stSetOT(id,d,v,el){if(!auRequireEdit())return;const mk=stMonthKey(),h=num(v),prev=stOtData[id+"_"+d]??"";
+ const stO=stStaffData.find(x=>x.id===id);
+ if(h&&stO&&stIsResigned(stO)&&stO.leaving_date
+   &&(mk+"-"+String(d).padStart(2,"0"))>stO.leaving_date){
+  if(el)el.value=prev;
+  return msg(stO.name+" resign cheythathu "+fmtDate(stO.leaving_date)
+   +" aanu — athinu shesham OT enter cheyyan pattilla.")}
  if(!h){const{error}=await sb.from("overtime").delete().eq("staff_id",id).eq("month",mk).eq("day",d);
   if(error){if(el)el.value=prev;return msg(error.message)}delete stOtData[id+"_"+d];if(el)el.value=""}
  else{const{error}=await sb.from("overtime").upsert({staff_id:id,month:mk,day:d,hours:h},
@@ -1303,11 +1423,11 @@ async function stSetOT(id,d,v,el){if(!auRequireEdit())return;const mk=stMonthKey
 
 /* Advances */
 function stVAdv(){if(!stStaffData.length)return stNeedStaff();
- const opts=stStaffData.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join("");
+ const opts=stStaffForMonth().map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join("");
  const rows=stAdvances.map(a=>`<tr><td>${esc(a.advance_date||"")}</td><td>${esc(stStaffName(a.staff_id))}</td>
  <td class="right">${money(a.amount)}</td><td>${esc(a.note||"")}</td>
  <td><button class="danger small" onclick="stDelAdv('${a.id}')">Delete</button></td></tr>`).join("");
- const totals=stStaffData.map(s=>{const c=stCalc(s);return c.adv?`<tr><td>${esc(s.name)}</td><td class="right"><b>${money(c.adv)}</b></td></tr>`:""}).join("");
+ const totals=stStaffForMonth().map(s=>{const c=stCalc(s);return c.adv?`<tr><td>${esc(s.name)}</td><td class="right"><b>${money(c.adv)}</b></td></tr>`:""}).join("");
  return `<div class="card"><h3 style="margin-top:0">Add Advance</h3><div class="grid">
  <div><label>Staff</label><select id="adStaff" style="width:100%">${opts}</select></div>
  <div><label>Date</label><input id="adDate" type="date" style="width:100%"></div>
@@ -1318,6 +1438,9 @@ function stVAdv(){if(!stStaffData.length)return stNeedStaff();
  <table><tr><th>Date</th><th>Staff</th><th class="right">Amount</th><th>Note</th><th></th></tr>${rows||'<tr><td colspan="5" class="muted">No stAdvances.</td></tr>'}</table>
  ${totals?`<h4>Staff-wise total</h4><table>${totals}</table>`:""}</div>`}
 async function stAddAdv(){if(!auRequireEdit())return;const amt=num($("adAmt").value);if(!amt)return msg("Enter advance amount.");
+ const stAdv=stStaffData.find(x=>x.id===$("adStaff").value);
+ if(stAdv&&!stStaffVisibleInMonth(stAdv))
+  return msg(stAdv.name+" ee month-il illa (resigned) — advance enter cheyyan pattilla.");
  const{error}=await sb.from("advances").insert({staff_id:$("adStaff").value,month:stMonthKey(),
  advance_date:$("adDate").value||null,amount:amt,note:$("adNote").value.trim()});
  if(error)return msg(error.message);msg("Advance added.",1);stLoadMonth()}
@@ -1326,7 +1449,7 @@ async function stDelAdv(id){if(!auRequireEdit())return;const{error}=await sb.fro
 
 /* Salary */
 function stVSalary(){if(!stStaffData.length)return stNeedStaff();
- const rows=stStaffData.map(s=>{const c=stCalc(s),a=stAdjData[s.id]||{};
+ const rows=stStaffForMonth().map(s=>{const c=stCalc(s),a=stAdjData[s.id]||{};
  return `<tr><td><b>${esc(s.name)}</b><br><span class="muted">${esc(s.designation||"")} ${esc(s.department||"")}</span></td>
  <td class="right">${money(c.basic)}</td><td class="center">${c.paid}</td><td class="right">${money(c.earned)}</td>
  <td class="center">${c.otHrs} × ${money(c.rate)}</td><td class="right">${money(c.otAmt)}</td>
@@ -1334,7 +1457,7 @@ function stVSalary(){if(!stStaffData.length)return stNeedStaff();
  <td class="right">${money(c.gross)}</td><td class="right">${money(c.adv)}</td>
  <td><input type="number" min="0" value="${a.other_deduction??""}" style="width:95px" onchange="stSetAdj('${s.id}','other_deduction',this.value)"></td>
  <td class="right"><b>${money(c.net)}</b></td></tr>`}).join("");
- return `<div class="card scroll"><h3 style="margin-top:0">Salary Summary</h3>
+ return salaryPostingCardHtml()+`<div class="card scroll"><h3 style="margin-top:0">Salary Summary</h3>
  <table><tr><th>Staff</th><th class="right">Basic</th><th>Paid Days</th><th class="right">Earned Basic</th>
  <th>OT Hrs × Rate</th><th class="right">OT Amount</th><th>Bonus (₹)</th><th class="right">Gross</th>
  <th class="right">Advances</th><th>Other Deduction (₹)</th><th class="right">Net Payable</th></tr>${rows}</table></div>`}
@@ -1345,13 +1468,13 @@ async function stSetAdj(id,f,v){if(!auRequireEdit())return;const cur=stAdjData[i
 
 /* Total Payable */
 function stVTotal(){if(!stStaffData.length)return stNeedStaff();let grand=0;
- const rows=stStaffData.map(s=>{const c=stCalc(s);grand+=c.net;const p=stPayData[s.id]||{status:"Pending",paid_date:""};
+ const rows=stStaffForMonth().map(s=>{const c=stCalc(s);grand+=c.net;const p=stPayData[s.id]||{status:"Pending",paid_date:""};
  return `<tr><td><b>${esc(s.name)}</b></td><td class="right">${money(c.gross)}</td>
  <td class="right">${money(c.adv+c.ded)}</td><td class="right"><b>${money(c.net)}</b></td>
  <td><select onchange="stSetPay('${s.id}','status',this.value)">
  ${["Pending","Paid"].map(o=>`<option ${o===p.status?"selected":""}>${o}</option>`).join("")}</select></td>
  <td><input type="date" value="${p.paid_date||""}" onchange="stSetPay('${s.id}','paid_date',this.value)"></td></tr>`}).join("");
- return `<div class="card scroll"><h3 style="margin-top:0">Total Payable</h3>
+ return salaryPostingCardHtml()+`<div class="card scroll"><h3 style="margin-top:0">Total Payable</h3>
  <table><tr><th>Staff</th><th class="right">Gross</th><th class="right">Deductions</th>
  <th class="right">Net Payable</th><th>Status</th><th>Paid Date</th></tr>${rows}
  <tr><td colspan="3" class="right"><b>GRAND TOTAL</b></td><td class="right big">${money(grand)}</td><td colspan="2"></td></tr></table></div>`}
@@ -1360,6 +1483,136 @@ async function stSetPay(id,f,v){if(!auRequireEdit())return;const cur=stPayData[i
  row[f]=f==="paid_date"?(v||null):v;
  const{error}=await sb.from("payments").upsert(row,{onConflict:"user_id,staff_id,month"});
  if(error)return msg(error.message);stPayData[id]=row;msg("Saved.",1)}
+
+
+/* ---------- Salary posting to ERP accounts (month-end) ----------
+   Post Salary button on Salary + Total Payable pages. One posting
+   per month (erp_salary_postings, unique month): reposting the
+   same month updates that row with the latest attendance/OT/
+   bonus/advance figures — never a second expense. */
+function salaryPostingCardHtml(){
+ if(!stStaffForMonth().length)
+  return `<div class="card"><h3 style="margin-top:0">Post Salary to Accounts — ${esc(monthLabelText())}</h3>
+  <p class="muted">Ee month-il staff illa (resigned staff leaving month kazhinjaal varilla) — post cheyyan salary illa.</p></div>`;
+ const mk=stMonthKey();
+ const totals=salaryCalcTotals(stStaffForMonth().map(stCalc));
+ const posted=salaryPostingForMonth(mk);
+ const paid=posted?salaryPaidForMonth(mk):0;
+ const unpaid=posted?Math.max(0,r2(num(posted.net_payable)-paid)):0;
+ const setup=salaryPostingError
+  ?`<p class="muted">⚠ Salary posting setup aayittilla: Supabase → SQL Editor-il
+    <b>schema-salary-posting.sql</b> run cheythu refresh cheyyu. Athu vare
+    Post Salary click cheythaalum save aavilla; staff salary pages normal
+    aayi work cheyyum. (${esc(salaryPostingError)})</p>`:"";
+ return `<div class="card"><h3 style="margin-top:0">Post Salary to Accounts — ${esc(monthLabelText())}</h3>
+ ${setup}
+ <p class="muted" style="line-height:1.7">Month-end posting: <b>P&amp;L salary expense = Gross
+ (earned basic + OT + bonus) ${money(totals.gross)}</b> · <b>Salary Payable (Balance Sheet) =
+ Net Payable ${money(totals.net)}</b> (advances ${money(totals.advances)} + deductions
+ ${money(totals.deductions)} already settled aanu — veendum payable / expense aavilla).
+ Salary / advance <b>Expense voucher aayi veendum enter cheyyanda</b> — double count aavum.
+ Veendum Post cheythaal same month row update aavum, duplicate expense varilla.</p>
+ ${posted?`<p><b>Posted ✅</b> ${fmtDate(posted.date)} · Expense (Gross) <b>${money(posted.gross_amount)}</b>
+   · Net Payable <b>${money(posted.net_payable)}</b> · Paid <b>${money(paid)}</b>
+   · Balance Payable <b>${money(unpaid)}</b>${paid>num(posted.net_payable)
+     ?` <span class="muted">(paid net-inekkal kooduthal aanu — excess advance aayi check cheyyu)</span>`:""}</p>`
+  :`<p class="muted">Ee month salary innum accounts-ilekku post cheythittilla — P&amp;L / Balance Sheet-il salary varilla.</p>`}
+ <div class="rowBtns">
+  <button onclick="postSalary(this)">${posted?"↻ Re-Post Salary (Update Same Month)":"📌 Post Salary"}</button>
+ </div>
+ ${posted&&unpaid>0.004?`<h4>Record Salary Payment</h4>
+ <p class="muted">Payment record cheythaal Cash/Bank kurayum, Salary Payable kurayum —
+ P&amp;L expense veendum kurayilla (posting-il already vannu).</p>
+ <div class="grid">
+  <div><label>Amount ₹ (balance ${money(unpaid)})</label>
+   <input id="salPayAmt" type="number" step="any" min="0" value="${unpaid}"></div>
+  <div><label>Paid Via</label><select id="salPayAcct">
+   <option value="bank">Bank</option><option value="cash">Cash</option></select></div>
+  <div><label>Payment Date</label><input id="salPayDate" type="date" value="${todayStr()}"></div>
+ </div>
+ <div class="rowBtns"><button onclick="recordSalaryPayment(this)">💸 Record Salary Payment</button></div>`
+  :posted?`<p class="muted">Salary payable full paid aanu ✅ (payment vouchers Money → Expenses list-il Salary Payment aayi kaanam).</p>`:""}
+ </div>`;
+}
+async function postSalary(btn){
+ if(!auRequireEdit())return;
+ if(salaryPostingError)
+  return msg("Aadyam Supabase SQL Editor-il schema-salary-posting.sql run cheyyu, pinne page refresh cheyyu.");
+ const mk=stMonthKey(),date=monthEndStr(curYear,curMonth);
+ if(guardPeriodLock(date))return;
+ const rows=stStaffForMonth().map(staff=>{
+  const c=stCalc(staff);
+  return{staff_id:staff.id,name:staff.name,earned:r2(c.earned),
+   ot:r2(c.otAmt),bonus:r2(c.bonus),gross:r2(c.gross),
+   advances:r2(c.adv),deductions:r2(c.ded),net:r2(c.net)}});
+ const totals=salaryCalcTotals(stStaffForMonth().map(stCalc));
+ if(!confirm("Post salary for "+monthLabelText()+"?\n\nP&L expense (Gross): "
+   +money(totals.gross)+"\nSalary Payable (Net): "+money(totals.net)
+   +"\nAdvances + deductions already settled: "
+   +money(r2(totals.advances+totals.deductions))
+   +"\n\nRepost cheythaal same month update aavum."))return;
+ const existing=salaryPostingForMonth(mk);
+ const paid=existing?salaryPaidForMonth(mk):0;
+ const payload={month:mk,date,gross_amount:totals.gross,
+  advances_amount:totals.advances,deductions_amount:totals.deductions,
+  net_payable:totals.net,paid_amount:paid,
+  details:rows,note:"Salary posting — "+monthLabelText()};
+ btn.disabled=true;btn.textContent="Posting…";
+ const res=existing
+  ?await sb.from("erp_salary_postings").update(payload).eq("id",existing.id)
+  :await sb.from("erp_salary_postings").insert(payload);
+ btn.disabled=false;
+ if(res.error)return msg(res.error.message);
+ await logAudit(existing?"edit":"create","salary_posting",
+  existing?existing.id:"",mk,
+  (existing?"Re-posted":"Posted")+" salary "+monthLabelText()
+   +" — expense "+money(totals.gross)+", net payable "+money(totals.net),
+  totals.gross);
+ msg("Salary posted ✅ "+monthLabelText()+" — P&L expense "+money(totals.gross)
+  +", Salary Payable "+money(totals.net),1);
+ await reload();
+}
+async function recordSalaryPayment(btn){
+ if(!auRequireEdit())return;
+ const mk=stMonthKey(),posted=salaryPostingForMonth(mk);
+ if(!posted)return msg("Aadyam ee month salary Post cheyyu.");
+ const amount=r2(num($("salPayAmt").value));
+ const account=$("salPayAcct").value,date=$("salPayDate").value;
+ if(!date)return msg("Payment date select cheyyu.");
+ if(guardPeriodLock(date))return;
+ const unpaid=Math.max(0,r2(num(posted.net_payable)-salaryPaidForMonth(mk)));
+ if(amount<=0)return msg("Payment amount type cheyyu.");
+ if(amount>unpaid+0.004)
+  return msg("Amount balance payable ("+money(unpaid)+")-inekkal kooduthal aanu.");
+ if(!confirm("Record salary payment "+money(amount)+" via "+account
+   +" for "+monthLabelText()+"? Cash/Bank-um Salary Payable-um kurayum; P&L maarilla."))return;
+ const payload={type:"salary_payment",date,amount,party_id:null,account,
+  category:"Salary Payment",
+  note:"Salary payment — "+monthLabelText()+" ("+mk+")",
+  project:"",transfer_to:null,
+  allocations:[{salary_month:mk,amount}],invoice_id:null};
+ btn.disabled=true;
+ let res=await sb.from("erp_vouchers").insert(payload).select().single();
+ if(res.error&&isMissingColumnError(res.error)){
+  const{allocations:_a,invoice_id:_i,project:_p,...rest}=payload;
+  res=await sb.from("erp_vouchers").insert(rest).select().single();}
+ btn.disabled=false;
+ if(res.error){
+  if(/check|constraint/i.test(res.error.message||""))
+   return msg("Salary Payment voucher save aayilla — Supabase-il schema-gst-credit-notes.sql run cheyyu (voucher type check update).");
+  return msg(res.error.message)}
+ /* keep the posting row's paid snapshot in sync (vouchers are
+    the authoritative paid total; this is for reporting) */
+ try{await sb.from("erp_salary_postings")
+  .update({paid_amount:r2(salaryPaidForMonth(mk)+amount),
+   paid_account:account,paid_date:date}).eq("id",posted.id)}catch(e){}
+ await logAudit("create","voucher",res.data?res.data.id:"",
+  "Salary "+mk,"Salary payment "+money(amount)+" via "+account
+   +" for "+monthLabelText(),amount);
+ msg("Salary payment recorded ✅ "+money(amount)+" — balance payable "
+  +money(r2(unpaid-amount)),1);
+ await reload();
+}
 
 /* Payslip */
 function stWords(n){n=Math.round(Math.abs(n));if(!n)return "Zero";
@@ -1371,11 +1624,13 @@ function stWords(n){n=Math.round(Math.abs(n));if(!n)return "Zero";
  if(cr)out+=three(cr)+" Crore ";if(lk)out+=two(lk)+" Lakh ";if(th)out+=two(th)+" Thousand ";
  if(rest)out+=three(rest);return out.trim()}
 function stVPayslip(){if(!stStaffData.length)return stNeedStaff();
- if(!stStaffData.find(s=>s.id===stPayslipStaffId))stPayslipStaffId=stStaffData[0].id;
- const s=stStaffData.find(x=>x.id===stPayslipStaffId),c=stCalc(s),p=stPayData[s.id]||{status:"Pending"};
+ const monthStaff=stStaffForMonth();
+ if(!monthStaff.length)return `<div class="card emptyState"><div class="emptyTitle">No staff in ${esc(monthLabelText())}</div><p class="muted">Ee month-il active / leaving-month staff illa. Past month select cheythaal resigned staff-inte payslip kaanam.</p></div>`;
+ if(!monthStaff.find(s=>s.id===stPayslipStaffId))stPayslipStaffId=monthStaff[0].id;
+ const s=monthStaff.find(x=>x.id===stPayslipStaffId),c=stCalc(s),p=stPayData[s.id]||{status:"Pending"};
  const mn=monthLabelText();
  return `<div class="card actionCard"><label>Select staff</label>
- <select onchange="stPayslipStaffId=this.value;render()">${stStaffData.map(x=>`<option value="${x.id}" ${x.id===s.id?"selected":""}>${esc(x.name)}</option>`).join("")}</select>
+ <select onchange="stPayslipStaffId=this.value;render()">${monthStaff.map(x=>`<option value="${x.id}" ${x.id===s.id?"selected":""}>${esc(x.name)}${stIsResigned(x)?" (Resigned)":""}</option>`).join("")}</select>
  ${stShareBtns('payslip','print-stpayslip','Print / Export PDF (A4)')}</div>
  <div id="stPayslip">
  <div class="psHead"><div class="psBrand"><img src="logo-black.png" alt="DEPTO">
@@ -1459,11 +1714,11 @@ function stShareText(kind){
   return{subject,body}}
  if(kind==="salary"){
   let T={net:0,adv:0,bonus:0,earned:0,otAmt:0,ded:0};
-  const lines=stStaffData.map((st,i)=>{const c=stCalc(st),p=stPayData[st.id]||{status:"Pending"};
+  const lines=stStaffForMonth().map((st,i)=>{const c=stCalc(st),p=stPayData[st.id]||{status:"Pending"};
    T.net+=c.net;T.adv+=c.adv;T.bonus+=c.bonus;T.earned+=c.earned;T.otAmt+=c.otAmt;T.ded+=c.ded;
    return `${i+1}. ${st.name}${st.designation?" ("+st.designation+")":""} — Paid Days: ${c.paid}, OT: ${c.otHrs} hrs, Earned: ${money(c.earned)}, OT Amt: ${money(c.otAmt)}, Bonus: ${money(c.bonus)}, Advance: ${money(c.adv)}, Deduction: ${money(c.ded)}, Net Payable: ${money(c.net)} [${p.status}]`});
   const subject=`Monthly Total Salary Report — ${mn} — ${co}`;
-  const body=[co,`Monthly Total Salary Report — ${mn}`,`Total Staff: ${stStaffData.length}`,"",
+  const body=[co,`Monthly Total Salary Report — ${mn}`,`Total Staff: ${stStaffForMonth().length}`,"",
    ...lines,"",
    `GRAND TOTAL Net Payable: ${money(T.net)}`,
    `Total Earned Basic: ${money(T.earned)} | Total OT Amount: ${money(T.otAmt)} | Total Bonus: ${money(T.bonus)}`,
@@ -1472,13 +1727,13 @@ function stShareText(kind){
   return{subject,body}}
  if(kind==="attendance"){
   let T={present:0,half:0,leave:0,absent:0,wo:0,paid:0};
-  const lines=stStaffData.map((st,i)=>{const c=stCalc(st);
+  const lines=stStaffForMonth().map((st,i)=>{const c=stCalc(st);
    T.present+=c.present;T.half+=c.half;T.leave+=c.leave;T.absent+=c.absent;T.wo+=c.wo;T.paid+=c.paid;
    return `${i+1}. ${st.name}${st.designation?" ("+st.designation+")":""} — Present: ${c.present}, Half: ${c.half}, Leave: ${c.leave}, Absent: ${c.absent}, Weekly Off: ${c.wo}, Paid Days: ${c.paid}`});
   const wd=num(stSettingsData.working_days)||26;
-  const avg=stStaffData.length?Math.min(100,T.paid/(stStaffData.length*wd)*100):0;
+  const avg=stStaffForMonth().length?Math.min(100,T.paid/(stStaffForMonth().length*wd)*100):0;
   const subject=`Monthly Attendance Report — ${mn} — ${co}`;
-  const body=[co,`Monthly Attendance Report — ${mn}`,`Total Staff: ${stStaffData.length}`,"",
+  const body=[co,`Monthly Attendance Report — ${mn}`,`Total Staff: ${stStaffForMonth().length}`,"",
    ...lines,"",
    `TOTAL — Present: ${T.present}, Half: ${T.half}, Leave: ${T.leave}, Absent: ${T.absent}, Weekly Off: ${T.wo}, Paid Days: ${T.paid}`,
    `Average Attendance: ${avg.toFixed(1)}% (paid days vs ${wd} working days)`].join("\n");
@@ -1486,8 +1741,8 @@ function stShareText(kind){
  /* staff list */
  const today=new Date().toLocaleDateString("en-IN",{day:"numeric",month:"long",year:"numeric"});
  let totBasic=0;
- const lines=stStaffData.map((st,i)=>{totBasic+=num(st.basic_salary);
-  return `${i+1}. ${st.name} — ${st.designation||"—"}${st.department?", "+st.department:""} — Basic: ${money(st.basic_salary)}/month — OT Rate: ${st.manual_ot_rate?money(st.manual_ot_rate)+" / hr":"Auto"} — ${st.active===false?"Inactive":"Active"}`});
+ const lines=stStaffData.map((st,i)=>{if(!stIsResigned(st))totBasic+=num(st.basic_salary);
+  return `${i+1}. ${st.name} — ${st.designation||"—"}${st.department?", "+st.department:""} — Basic: ${money(st.basic_salary)}/month — OT Rate: ${st.manual_ot_rate?money(st.manual_ot_rate)+" / hr":"Auto"} — ${stStatusLabel(st)}`});
  const subject=`Current Total Staff List — ${co}`;
  const body=[co,`Current Total Staff List — as on ${today}`,`Total Staff: ${stStaffData.length}`,"",
   ...lines,"",
@@ -1596,7 +1851,7 @@ function stPrintArea(cls){document.body.classList.remove("print-stpayslip","prin
 function stVReport(){if(!stStaffData.length)return stNeedStaff();
  const mn=monthLabelText();
  let T={paid:0,otHrs:0,earned:0,otAmt:0,bonus:0,adv:0,ded:0,net:0};
- const rows=stStaffData.map((s,i)=>{const c=stCalc(s),p=stPayData[s.id]||{status:"Pending"};
+ const rows=stStaffForMonth().map((s,i)=>{const c=stCalc(s),p=stPayData[s.id]||{status:"Pending"};
   T.paid+=c.paid;T.otHrs+=c.otHrs;T.earned+=c.earned;T.otAmt+=c.otAmt;T.bonus+=c.bonus;
   T.adv+=c.adv;T.ded+=c.ded;T.net+=c.net;
   return `<tr><td>${i+1}</td><td><b>${esc(s.name)}</b></td>
@@ -1633,7 +1888,7 @@ function stVAttReport(){if(!stStaffData.length)return stNeedStaff();
  for(let d=1;d<=D;d++)head+=`<th class="dayHead">${d}<span>${stDayName(d)}</span></th>`;
  head+='<th title="Present">P</th><th title="Half day">H</th><th title="Paid Leave">L</th><th title="Absent">A</th><th title="Weekly Off">WO</th><th>Paid Days</th>';
  let T={present:0,half:0,leave:0,absent:0,wo:0,paid:0};
- const rows=stStaffData.map(s=>{const c=stCalc(s);
+ const rows=stStaffForMonth().map(s=>{const c=stCalc(s);
   T.present+=c.present;T.half+=c.half;T.leave+=c.leave;T.absent+=c.absent;T.wo+=c.wo;T.paid+=c.paid;
   let cells="";for(let d=1;d<=D;d++){const v=stAttData[s.id+"_"+d]||"";
    cells+=`<td class="dayCell ${v}">${v||"·"}</td>`}
@@ -1641,7 +1896,7 @@ function stVAttReport(){if(!stStaffData.length)return stNeedStaff();
   ${cells}<td><b>${c.present}</b></td><td>${c.half}</td><td>${c.leave}</td>
   <td class="${c.absent?"A":""}"><b>${c.absent}</b></td><td>${c.wo}</td><td><b>${c.paid}</b></td></tr>`}).join("");
  const wd=num(stSettingsData.working_days)||26;
- const avg=stStaffData.length?Math.min(100,T.paid/(stStaffData.length*wd)*100):0;
+ const avg=stStaffForMonth().length?Math.min(100,T.paid/(stStaffForMonth().length*wd)*100):0;
  return `<div class="card"><h3 style="margin-top:0">Monthly Attendance Report</h3>
  <p class="muted">Day-by-day attendance for ${mn} — all staff, with summary counts. Print / Export as PDF, or send the same PDF by Mail / WhatsApp.</p>
  ${stShareBtns('attendance','print-stattreport','Print / Export PDF')}</div>
@@ -1651,11 +1906,11 @@ function stVAttReport(){if(!stStaffData.length)return stNeedStaff();
  ${stGridNav("attReportGrid")}
  <div class="scroll gridScroll" id="attReportGrid"><table><thead><tr>${head}</tr></thead><tbody>
  ${rows}
- <tr class="tot"><td class="staffCell right">TOTAL — ${stStaffData.length} Staff</td><td colspan="${D}"></td>
+ <tr class="tot"><td class="staffCell right">TOTAL — ${stStaffForMonth().length} Staff</td><td colspan="${D}"></td>
  <td>${T.present}</td><td>${T.half}</td><td>${T.leave}</td><td>${T.absent}</td><td>${T.wo}</td><td>${T.paid}</td></tr>
  </tbody></table></div>
  <p class="legend"><b>P</b> = Present &nbsp; <b>H</b> = Half day &nbsp; <b>L</b> = Paid Leave &nbsp; <b>A</b> = Absent &nbsp; <b>WO</b> = Weekly Off</p>
- <p style="margin-top:12px"><b>Total Staff:</b> ${stStaffData.length} &nbsp;|&nbsp;
+ <p style="margin-top:12px"><b>Total Staff:</b> ${stStaffForMonth().length} &nbsp;|&nbsp;
  <b>Total Paid Days:</b> ${T.paid} &nbsp;|&nbsp;
  <b>Total Absent:</b> ${T.absent} &nbsp;|&nbsp;
  <b>Average Attendance:</b> ${avg.toFixed(1)}% <span class="muted">(paid days vs ${wd} working days)</span></p>
@@ -1665,12 +1920,12 @@ function stVAttReport(){if(!stStaffData.length)return stNeedStaff();
 function stVStaffList(){if(!stStaffData.length)return stNeedStaff();
  const today=new Date().toLocaleDateString("en-IN",{day:"numeric",month:"long",year:"numeric"});
  let totBasic=0;
- const rows=stStaffData.map((s,i)=>{totBasic+=num(s.basic_salary);
+ const rows=stStaffData.map((s,i)=>{if(!stIsResigned(s))totBasic+=num(s.basic_salary);
   return `<tr><td>${i+1}</td><td><b>${esc(s.name)}</b></td>
   <td>${esc(s.designation||"—")}</td><td>${esc(s.department||"—")}</td>
   <td class="right">${money(s.basic_salary)}</td>
   <td class="right">${s.manual_ot_rate?money(s.manual_ot_rate)+" / hr":"Auto"}</td>
-  <td>${s.active===false?"Inactive":"Active"}</td></tr>`}).join("");
+  <td>${esc(stStatusLabel(s))}</td></tr>`}).join("");
  return `<div class="card"><h3 style="margin-top:0">Current Total Staff List</h3>
  <p class="muted">All current staff with designation, department and basic salary. Print / Export as PDF, or send the same PDF by Mail / WhatsApp.</p>
  ${stShareBtns('stafflist','print-ststafflist','Print / Export PDF')}</div>
@@ -1941,10 +2196,261 @@ async function loadAll(){
   if(error)throw error;
   projects=data||[];projectError="";
  }catch(e){projects=[];projectError=e.message||String(e)}
+ /* Audit-fix tables load separately: if a table is not created yet, the
+    rest of the app keeps working and that section shows setup help. */
+ try{
+  const{data,error}=await sb.from("erp_salary_postings").select("*")
+   .order("month",{ascending:true}).limit(5000);
+  if(error)throw error;
+  salaryPostings=data||[];salaryPostingError="";
+ }catch(e){salaryPostings=[];salaryPostingError=e.message||String(e)}
+ try{
+  const{data,error}=await sb.from("erp_credit_notes").select("*")
+   .order("date",{ascending:true}).limit(5000);
+  if(error)throw error;
+  creditNotes=data||[];creditNoteError="";
+ }catch(e){creditNotes=[];creditNoteError=e.message||String(e)}
+ try{
+  const{data,error}=await sb.from("erp_audit_log").select("*")
+   .order("created_at",{ascending:false}).limit(500);
+  if(error)throw error;
+  auditLog=data||[];auditLogError="";
+ }catch(e){auditLog=[];auditLogError=e.message||String(e)}
  await stLoadStaffData(false);
  render();
 }
 async function reload(){await loadAll()}
+
+/* ============================================================
+   AUDIT FIXES — salary posting, opening balances, GST payment,
+   credit/debit notes, number sequences, period lock, audit log.
+   Schema files: schema-salary-posting.sql, schema-opening-balances.sql,
+   schema-gst-credit-notes.sql, schema-sequences-lock-audit.sql
+   (all also appended to schema.sql). Every new table/column is
+   optional at runtime: if its SQL has not run yet, that feature
+   shows a setup message and the rest of the app keeps working.
+   ============================================================ */
+
+/* ---------- Document number sequences (never reuse) ----------
+   settings.doc_sequences = {INV:5,PUR:2,QTN:3,SO:1,CN:1,DN:1}
+   stores the LAST USED number per series. The next number is
+   max(stored, highest existing document) + 1, and the used number
+   is persisted on save (and on delete, so a pre-upgrade document
+   deleted after the upgrade also cannot be reused). Deleting a
+   document therefore never frees its number. If the column is
+   missing (schema-sequences-lock-audit.sql not run), numbering
+   falls back to the old max-existing behaviour. */
+const SEQ_PREFIX={INV:"DEPTO-INV-",PUR:"DEPTO-PUR-",QTN:"DEPTO-QTN-",
+ SO:"DEPTO-SO-",CN:"DEPTO-CN-",DN:"DEPTO-DN-"};
+function seqSuffix(number){const m=String(number||"").match(/(\d+)\s*$/);return m?+m[1]:0}
+function seqStored(key){
+ const o=settings.doc_sequences;
+ const v=(o&&typeof o==="object")?o[key]:0;
+ return Math.max(0,Math.floor(num(v)))}
+function seqNext(key,existingNumbers){
+ let max=seqStored(key);
+ (existingNumbers||[]).forEach(n=>{max=Math.max(max,seqSuffix(n))});
+ return SEQ_PREFIX[key]+String(max+1).padStart(3,"0")}
+async function persistSequence(key,number){
+ const n=seqSuffix(number);
+ if(!n||n<=seqStored(key))return true;
+ const prev=settings.doc_sequences;
+ settings.doc_sequences={...(prev&&typeof prev==="object"?prev:{}),[key]:n};
+ if(!user)return false;
+ try{
+  const upd=await sb.from("erp_settings")
+   .update({doc_sequences:settings.doc_sequences})
+   .eq("user_id",user.id).select();
+  if(upd.error)return false;
+  if(upd.data&&upd.data.length)return true;
+  /* No settings row yet: create one carrying the current
+     (default) company details so nothing is blanked out. */
+  const ins=await sb.from("erp_settings").insert({
+   user_id:user.id,company_name:settings.company_name||"DEPTO DESIGNS",
+   gstin:settings.gstin||"",address:settings.address||"",
+   phone:settings.phone||"",opening_cash:num(settings.opening_cash),
+   opening_bank:num(settings.opening_bank),
+   doc_sequences:settings.doc_sequences});
+  return !ins.error;
+ }catch(e){return false}
+}
+
+/* ---------- Period lock ----------
+   Settings → Period Lock Date: entries dated ON or BEFORE that
+   date cannot be created, edited or deleted (Tally-style lock
+   up to a date). To unlock, clear/change the date in Settings
+   (Settings itself is never locked). */
+function periodLockDate(){return settings.period_lock_date||""}
+function isPeriodLocked(dateStr){
+ const lock=periodLockDate();
+ return !!(lock&&dateStr&&dateStr<=lock)}
+function periodLockMsg(dateStr){
+ return "🔒 Period locked aanu: "+fmtDate(periodLockDate())
+  +" vare ulla entries create / edit / delete cheyyan pattilla"
+  +(dateStr?" ("+fmtDate(dateStr)+" locked period-il aanu)":"")
+  +". Unlock cheyyan Menu → Settings-il Period Lock Date maattu."}
+function guardPeriodLock(){
+ /* returns true (and shows message) if any given date is locked */
+ for(const d of arguments){if(isPeriodLocked(d)){msg(periodLockMsg(d));return true}}
+ return false;
+}
+
+/* ---------- Audit log ----------
+   Fire-and-forget: a missing erp_audit_log table must never break
+   a save. Viewable in Menu → Settings → Audit Log. */
+async function logAudit(action,entity,entityId,number,details,amount){
+ try{
+  const row={app_user:auCurrent?auCurrent.user_id:(user?user.email:""),
+   action,entity,entity_id:entityId?String(entityId):"",
+   entity_number:number||"",details:details||"",
+   amount:amount==null?null:r2(num(amount))};
+  const{data,error}=await sb.from("erp_audit_log").insert(row).select().single();
+  if(!error&&data)auditLog=[data,...auditLog].slice(0,500);
+ }catch(e){/* audit table not created yet — ignore */}
+}
+
+/* ---------- Opening balances (Settings) ----------
+   opening_capital / opening_loans / opening_stock_value as on
+   opening_as_on. Capital & loans show in the Balance Sheet (plus
+   journal Capital/Loan lines), so the "Difference in opening
+   balances" plug shrinks by exactly those amounts.
+   Opening stock VALUE is a value-only figure (stock that is not
+   itemised, or the value of the itemised opening stock):
+   adjustment = opening_stock_value − computed stock value on the
+   day before the as-on date. Balance Sheet / P&L closing stock =
+   computed stock + adjustment, so itemised opening stock is
+   never double-counted (adjustment ≈ 0 then) and value-only
+   opening stock still sits in the Balance Sheet until stock-out
+   of itemised purchases / a Settings correction reduces it.
+   P&L opening stock = opening_stock_value when the as-on date
+   falls inside the period (e.g. FY from 1-Apr, as-on 1-Apr). */
+function openingAsOn(){return settings.opening_as_on||""}
+function openingApplies(upto){
+ const asOn=openingAsOn();
+ return !asOn||!upto||upto>=asOn}
+function openingStockAdjustment(){
+ const val=num(settings.opening_stock_value);
+ if(!val)return 0;
+ const asOn=openingAsOn();
+ const computedAtOpening=asOn?stockValue(addDaysStr(asOn,-1)):0;
+ return r2(val-computedAtOpening)}
+function stockValueAdj(upto){
+ if(!openingApplies(upto))return stockValue(upto);
+ return r2(stockValue(upto)+openingStockAdjustment())}
+function openingStockForPeriod(from,to){
+ const asOn=openingAsOn(),val=num(settings.opening_stock_value);
+ if(val&&asOn&&asOn>=from&&asOn<=to)return r2(val);
+ return stockValueAdj(addDaysStr(from,-1))}
+function journalAccountNet(upto,match){
+ let net=0;
+ journals.forEach(j=>{if(upto&&j.date>upto)return;
+  journalLines(j).forEach(l=>{if(match(l))net+=l.credit-l.debit})});
+ return r2(net)}
+function capitalBalance(upto){
+ const opening=openingApplies(upto)?num(settings.opening_capital):0;
+ return r2(opening+journalAccountNet(upto,l=>
+  l.account_type==="capital"||/capital|owner/i.test(l.account_name||"")))}
+function loansBalance(upto){
+ const opening=openingApplies(upto)?num(settings.opening_loans):0;
+ return r2(opening+journalAccountNet(upto,l=>
+  /loan|borrow/i.test(l.account_name||"")))}
+
+/* ---------- Credit / Debit notes ----------
+   type "credit" = sales return / reduction (DEPTO-CN-xxx):
+     reduces sales (ex-GST), output GST and customer receivable.
+   type "debit" = purchase return / reduction (DEPTO-DN-xxx):
+     reduces purchases (ex-GST), input GST (ITC) and supplier
+     payable. Stock qty is NOT auto-reduced (notes are amount-
+     based, no item lines) — do a Manual Stock Out for returned
+     material. Sales is service, so a credit note never touches
+     stock either. */
+function creditNoteTotalForInvoice(invId){
+ return r2(creditNotes.filter(cn=>cn.invoice_id===invId)
+  .reduce((t,cn)=>t+num(cn.total),0))}
+function invoiceBalanceDue(inv){
+ return r2(num(inv.total)-num(inv.paid_amount)
+  -creditNoteTotalForInvoice(inv.id))}
+function creditNotesIn(from,to,type){
+ return creditNotes.filter(cn=>(!type||cn.type===type)
+  &&(!from||cn.date>=from)&&(!to||cn.date<=to))}
+function creditNoteSums(from,to,type){
+ const rows=creditNotesIn(from,to,type);
+ const sum=f=>r2(rows.reduce((t,cn)=>t+num(cn[f]),0));
+ return{count:rows.length,taxable:sum("taxable"),cgst:sum("cgst"),
+  sgst:sum("sgst"),igst:sum("igst"),total:sum("total"),
+  gst:r2(sum("cgst")+sum("sgst")+sum("igst"))}}
+
+/* ---------- GST payment voucher ----------
+   Voucher type "gst_payment": cash/bank out, reduces Duties &
+   Taxes (GST payable) in the Balance Sheet and shows as
+   "GST Paid" in the GST Report. It is NOT an expense, so P&L
+   profit does not change. */
+function gstPaidTotal(from,to){
+ return r2(vouchers.filter(v=>v.type==="gst_payment"
+   &&(!from||v.date>=from)&&(!to||v.date<=to))
+  .reduce((t,v)=>t+num(v.amount),0))}
+/* Net GST position as on a date: output − credit notes
+   − (input − debit notes) − GST paid + journal GST lines. */
+function gstNetAsOn(upto){
+ let gstOut=0,gstIn=0;
+ invoices.forEach(inv=>{if(upto&&inv.date>upto)return;
+  const gst=num(inv.cgst)+num(inv.sgst)+num(inv.igst);
+  if(inv.type==="sales")gstOut+=gst;else gstIn+=gst});
+ const cn=creditNoteSums(null,upto,"credit");
+ const dn=creditNoteSums(null,upto,"debit");
+ const paid=gstPaidTotal(null,upto);
+ const journal=journalAccountNet(upto,l=>l.account_type==="gst");
+ return r2((gstOut-cn.gst)-(gstIn-dn.gst)-paid+journal)}
+
+/* ---------- Staff salary posting ----------
+   Month-end posting (one row per month in erp_salary_postings,
+   reposting updates the same month — idempotent):
+     P&L expense  = GROSS earned basic + OT + bonus
+     Payable      = NET payable (gross − advances − deductions)
+   Advances/deductions are already settled (advance cash was
+   paid earlier / deduction recovered), so they are neither
+   payable again nor expensed again — do NOT also enter salary
+   or advances as Expense vouchers, or profit double-counts.
+   Recording a salary payment creates a "salary_payment"
+   voucher: cash/bank reduces, salary payable reduces, P&L
+   does not change again. The voucher note carries the month
+   (YYYY-MM) so paid-per-month survives even without the
+   allocations column. */
+function salaryPostingForMonth(monthKey){
+ return salaryPostings.find(x=>x.month===monthKey)||null}
+function salaryCalcTotals(rows){
+ /* rows: stCalc() results */
+ const sum=f=>r2(rows.reduce((t,c)=>t+num(c[f]),0));
+ const gross=sum("gross"),adv=sum("adv"),ded=sum("ded");
+ return{gross,advances:adv,deductions:ded,
+  net:r2(gross-adv-ded),expense:gross}}
+function salaryPaidForMonth(monthKey,upto){
+ return r2(vouchers.filter(v=>{
+   if(v.type!=="salary_payment")return false;
+   if(upto&&v.date>upto)return false;
+   let alloc=v.allocations;
+   if(typeof alloc==="string"){try{alloc=JSON.parse(alloc)}catch(e){alloc=[]}}
+   const linked=(Array.isArray(alloc)?alloc:[])
+    .some(a=>a&&a.salary_month===monthKey);
+   return linked||String(v.note||"").includes("("+monthKey+")")})
+  .reduce((t,v)=>t+num(v.amount),0))}
+function salaryPayableAsOn(upto){
+ let total=0;
+ salaryPostings.forEach(sp=>{
+  if(upto&&sp.date>upto)return;
+  total+=Math.max(0,r2(num(sp.net_payable)
+   -salaryPaidForMonth(sp.month,upto)))});
+ return r2(total)}
+function salaryExpenseIn(from,to){
+ return r2(salaryPostings
+  .filter(sp=>sp.date>=from&&sp.date<=to)
+  .reduce((t,sp)=>t+num(sp.gross_amount),0))}
+function voucherTypeLabel(type){
+ return{receipt:"Receipt",payment:"Payment",expense:"Expense",
+  income:"Income",transfer:"Transfer",gst_payment:"GST Payment",
+  salary_payment:"Salary Payment"}[type]
+  ||(type?type[0].toUpperCase()+type.slice(1):"")}
+
 
 /* ---------- COMPUTATIONS (single source of truth — see README) ----------
  Party balance (positive = amount party owes us for a customer /
@@ -2004,7 +2510,7 @@ function outstandingBills(type,partyId,excludeVoucherId){
  if(excludeVoucherId)allocationsOf(vouchers.find(v=>v.id===excludeVoucherId)||{})
   .forEach(a=>{ownAlloc[a.invoice_id]=r2((ownAlloc[a.invoice_id]||0)+a.amount)});
  return invoices.filter(i=>i.type===invType&&i.party_id===partyId)
-  .map(i=>({inv:i,balance:r2(num(i.total)-num(i.paid_amount)+(ownAlloc[i.id]||0))}))
+  .map(i=>({inv:i,balance:r2(num(i.total)-num(i.paid_amount)-creditNoteTotalForInvoice(i.id)+(ownAlloc[i.id]||0))}))
   .filter(x=>x.balance>0.004)
   .sort((a,b)=>(a.inv.date||"").localeCompare(b.inv.date||"")
     ||String(a.inv.created_at||"").localeCompare(String(b.inv.created_at||"")));
@@ -2034,6 +2540,11 @@ function partyBalance(p,upto){
  vouchers.forEach(v=>{if(v.party_id!==p.id)return;if(upto&&v.date>upto)return;
   if(p.type==="customer"&&v.type==="receipt")bal-=voucherUnallocated(v);
   if(p.type==="supplier"&&v.type==="payment")bal-=voucherUnallocated(v)});
+ creditNotes.forEach(cn=>{if(cn.party_id!==p.id)return;if(upto&&cn.date>upto)return;
+  /* Credit note reduces customer receivable; debit note reduces
+     supplier payable. (Opposite-type notes for a party are ignored.) */
+  if(p.type==="customer"&&cn.type==="credit")bal-=num(cn.total);
+  if(p.type==="supplier"&&cn.type==="debit")bal-=num(cn.total)});
  journals.forEach(j=>{if(upto&&j.date>upto)return;
   journalLines(j).forEach(l=>{if(l.party_id!==p.id)return;
    /* Customer: Dr increases receivable, Cr reduces it.
@@ -2184,6 +2695,19 @@ function monthStats(y,m){
   const gst=num(inv.cgst)+num(inv.sgst)+num(inv.igst);
   if(inv.type==="sales"){s.salesTotal+=num(inv.total);s.salesTaxable+=num(inv.taxable);s.gstOut+=gst}
   else{s.purchTotal+=num(inv.total);s.purchTaxable+=num(inv.taxable);s.gstIn+=gst}});
+ /* Credit notes reduce sales/GST, debit notes reduce purchase/ITC. */
+ const cnM=creditNoteSums(k+"-01",monthEndStr(y,m),"credit");
+ const dnM=creditNoteSums(k+"-01",monthEndStr(y,m),"debit");
+ s.creditNotes=cnM;s.debitNotes=dnM;
+ s.salesTotal=r2(s.salesTotal-cnM.total);s.salesTaxable=r2(s.salesTaxable-cnM.taxable);
+ s.gstOut=r2(s.gstOut-cnM.gst);
+ s.purchTotal=r2(s.purchTotal-dnM.total);s.purchTaxable=r2(s.purchTaxable-dnM.taxable);
+ s.gstIn=r2(s.gstIn-dnM.gst);
+ /* Posted staff salary = expense (gross). Salary/GST payment
+    vouchers are not expenses (payable settlement only). */
+ s.salaryExpense=salaryExpenseIn(k+"-01",monthEndStr(y,m));
+ if(s.salaryExpense){s.expenses=r2(s.expenses+s.salaryExpense);
+  s.expByCat["Staff Salary (Posted)"]=r2((s.expByCat["Staff Salary (Posted)"]||0)+s.salaryExpense)}
  vouchers.forEach(v=>{if(!(v.date||"").startsWith(k))return;
   if(v.type==="expense"){s.expenses+=num(v.amount);const c=v.category||"Miscellaneous";s.expByCat[c]=(s.expByCat[c]||0)+num(v.amount)}
   if(v.type==="income")s.income+=num(v.amount)});
@@ -2200,8 +2724,8 @@ function monthStats(y,m){
     so nothing double-counts. */
  const prevEnd=new Date(y,m,0);
  const prevStr=prevEnd.getFullYear()+"-"+String(prevEnd.getMonth()+1).padStart(2,"0")+"-"+String(prevEnd.getDate()).padStart(2,"0");
- s.openingStockValue=stockValue(prevStr);
- s.closingStockValue=stockValue(monthEndStr(y,m));
+ s.openingStockValue=openingStockForPeriod(monthKeyOf(y,m)+"-01",monthEndStr(y,m));
+ s.closingStockValue=stockValueAdj(monthEndStr(y,m));
  s.materialCost=r2(s.openingStockValue+s.purchTaxable-s.closingStockValue);
  s.gross=r2(s.salesTaxable-s.materialCost);
  /* Depreciation for this month = accumulated depreciation at month end
@@ -2321,7 +2845,7 @@ function vDashboard(){
     text:(i.type==="sales"?"Sales invoice ":"Purchase bill ")+(i.number||"")+" · "+partyName(i.party_id),
     amt:num(i.total),go:`viewInvoice('${i.id}')`})),
    ...vouchers.map(v=>({date:v.date,created:v.created_at,
-    text:v.type[0].toUpperCase()+v.type.slice(1)+(v.category?" · "+v.category:"")+(v.party_id?" · "+partyName(v.party_id):"")+" ("+(v.account||"cash")+")",
+    text:voucherTypeLabel(v.type)+(v.category?" · "+v.category:"")+(v.party_id?" · "+partyName(v.party_id):"")+" ("+(v.account||"cash")+")",
     amt:num(v.amount),go:`go('${v.type==="receipt"?"receipts":v.type==="payment"?"payments":"expenses"}')`})) ]
   .sort((a,b)=>(b.date||"").localeCompare(a.date||"")||String(b.created||"").localeCompare(String(a.created||""))).slice(0,8);
  const pendingSO=salesOrders.filter(o=>o.status==="Pending"||o.status==="Partially Delivered");
@@ -2346,7 +2870,7 @@ function vDashboard(){
   ${auCan("sales")?(()=>{const ps=projectDashboardSummary();return countKpi("Active Projects",ps.active,ps.overdue.length+" overdue delivery · "+ps.dueWeek.length+" due this week",ps.overdue.length?"red":"teal")})():""}
   ${auCan("salesOrders")?countKpi("Pending Sales Orders",pendingSO.length,docsError?"Run schema-quotations.sql to enable":"Balance "+money(pendingSOBal)+" · tap Menu → Sales Orders","teal"):""}
   ${auCan("quotations")?countKpi("Quotations",quotations.length,docsError?"Run schema-quotations.sql to enable":openQ.length+" open (Draft/Sent/Accepted)","purple"):""}
-  ${auCan("staff")?countKpi("Total Staff",stStaffData.length,stStaffError?"Staff data load aayilla":"Menu → Staff section","teal"):""}
+  ${auCan("staff")?countKpi("Total Staff",stStaffForMonth().length,stStaffError?"Staff data load aayilla":"Menu → Staff section","teal"):""}
   ${auCan("staff")?kpi("Month Salary Payable",stStaffError?0:stMonthNetPayable(),monthLabelText()+" · net payable, all staff","gold"):""}
  </div>
  <div class="card"><h3>Quick Actions</h3><div class="quick">
@@ -2358,6 +2882,8 @@ function vDashboard(){
   ${auCan("money")?`<button class="alt" onclick="newVoucher('receipt')">+ Receipt</button>`:""}
   ${auCan("money")?`<button class="alt" onclick="newVoucher('payment')">+ Payment</button>`:""}
   ${auCan("money")?`<button class="alt" onclick="newVoucher('expense')">+ Expense</button>`:""}
+  ${auCan("money")?`<button class="alt" onclick="newVoucher('gst_payment')">+ GST Payment</button>`:""}
+  ${auCan("sales")?`<button class="alt" onclick="go('creditNotes')">Credit / Debit Notes</button>`:""}
   ${auCan("stockOut")?`<button class="alt" onclick="go('stockOut')">+ Stock Out</button>`:""}
   ${auCan("assets")?`<button class="alt" onclick="go('assets')">+ Asset</button>`:""}
   ${auCan("masters")?`<button class="alt" onclick="go('customers')">+ Party</button>`:""}
@@ -2633,6 +3159,14 @@ function projectProfitRows(forceAll){
   /* paid_amount = direct paid + allocated receipt vouchers (counted once) */
   r.received=r2(r.received+num(inv.paid_amount));
   r.docs.invoices.push(inv)});
+ /* Credit notes against a project invoice reduce project sales. */
+ creditNotes.forEach(cn=>{if(cn.type!=="credit"||!inPeriod(cn.date))return;
+  const inv=cn.invoice_id?invById(cn.invoice_id):null;
+  if(!inv||!inv.project)return;
+  const r=rowFor(inv.project);if(!r)return;cust(r,cn.party_id);
+  r.invoiceExGst=r2(r.invoiceExGst-num(cn.taxable));
+  r.invoiceGst=r2(r.invoiceGst-num(cn.cgst)-num(cn.sgst)-num(cn.igst));
+  r.invoiceTotal=r2(r.invoiceTotal-num(cn.total))});
  /* Unallocated receipt advance tagged to a project (not yet on an invoice) */
  vouchers.forEach(v=>{if(v.type!=="receipt"||!inPeriod(v.date))return;
   const un=voucherUnallocated(v);if(un<=0.004)return;
@@ -2777,7 +3311,7 @@ function vWorkProgress(){
   :projectStatusFilter==="overdue"?rowsAll.filter(r=>r.overdue)
   :rowsAll.filter(r=>r.status===projectStatusFilter);
  const f=projectForm;
- const customers=parties.filter(x=>x.type==="customer");
+ const customers=activeParties("customer",projectForm?projectForm.customer_id:"");
  const totValue=rows.reduce((t,r)=>t+r.total_value,0);
  const totAdvance=rows.reduce((t,r)=>t+r.advance,0);
  const totBalance=rows.reduce((t,r)=>t+r.balance,0);
@@ -2906,10 +3440,9 @@ async function deleteWorkProject(id){
 
 /* ---------- INVOICES ---------- */
 function nextNumber(type){
- const prefix=type==="sales"?"DEPTO-INV-":"DEPTO-PUR-";let max=0;
- invoices.filter(i=>i.type===type).forEach(i=>{
-  const mm=String(i.number||"").match(/(\d+)\s*$/);if(mm)max=Math.max(max,+mm[1])});
- return prefix+String(max+1).padStart(3,"0");
+ /* Sequence-tracked: a deleted invoice number is never reused. */
+ return seqNext(type==="sales"?"INV":"PUR",
+  invoices.filter(i=>i.type===type).map(i=>i.number));
 }
 function startInvoice(type,existing){
  if(existing){
@@ -2958,20 +3491,55 @@ function vInvoiceList(type){
     ${isSales?"":`<td>${esc(i.supplier_invoice_number||"—")}</td>`}
     <td class="right">${money(i.taxable)}</td><td class="right">${money(num(i.cgst)+num(i.sgst)+num(i.igst))}</td>
     <td class="right"><b>${money(i.total)}</b></td><td class="right">${money(i.paid_amount)}</td>
-    <td class="right">${money(num(i.total)-num(i.paid_amount))}</td><td>${statusPill(i.status)}</td>
+    <td class="right">${money(invoiceBalanceDue(i))}${creditNoteTotalForInvoice(i.id)?`<br><span class="muted">${isSales?"CN":"DN"} −${money(creditNoteTotalForInvoice(i.id))}</span>`:""}</td><td>${statusPill(i.status)}</td>
     <td style="white-space:nowrap"><button class="small ghost" onclick="viewInvoice('${i.id}')">View</button>
     <button class="small ghost" onclick="editInvoice('${i.id}')">Edit</button>
     <button class="small danger" onclick="deleteInvoice('${i.id}')">Delete</button></td></tr>`).join("")}</tbody>
    <tfoot><tr class="tot"><td colspan="${isSales?5:6}">Total (${list.length})</td><td class="right">${money(tot)}</td>
-   <td class="right">${money(paid)}</td><td class="right">${money(tot-paid)}</td><td colspan="2"></td></tr></tfoot></table></div>`
+   <td class="right">${money(paid)}</td><td class="right">${money(r2(tot-paid-list.reduce((t,i)=>t+creditNoteTotalForInvoice(i.id),0)))}</td><td colspan="2"></td></tr></tfoot></table></div>`
   :`<div class="emptyState"><div class="emptyTitle">No ${isSales?"sales invoices":"purchase bills"} ${curAllMonths?"yet":"in "+monthLabelText()}</div>
     <p class="muted">Create one with the button above${curAllMonths?"":" or tick “All months”"}.</p></div>`}
  </div>`;
 }
 async function deleteInvoice(id){if(!auRequireEdit())return;const inv=invById(id);
- if(!confirm("Delete "+(inv?inv.number:"this invoice")+"? Its item lines will also be deleted."))return;
+ if(inv&&guardPeriodLock(inv.date))return;
+ const allocVouchers=vouchers.filter(v=>
+  allocationsOf(v).some(a=>a.invoice_id===id));
+ if(allocVouchers.some(v=>isPeriodLocked(v.date)))
+  return msg("🔒 Ee invoice-ilekku allocate cheytha voucher locked period-il aanu — "
+   +"aadyam Settings-il Period Lock maattu, pinne delete cheyyu.");
+ const allocTotal=r2(allocVouchers.reduce((t,v)=>t+allocationsOf(v)
+  .filter(a=>a.invoice_id===id).reduce((x,a)=>x+a.amount,0),0));
+ if(!confirm("Delete "+(inv?inv.number:"this invoice")
+  +"? Its item lines will also be deleted."
+  +(allocTotal?"\n\nReceipt/Payment voucher allocation "+money(allocTotal)
+    +" ee invoice-il und — delete cheythaal aa allocation reverse aayi voucher-il"
+    +" unallocated advance aayi maarum (party balance-il advance kaanum).":"")
+  +"\n\nNumber "+(inv?inv.number:"")+" veendum use cheyyilla (sequence)."))return;
+ /* Persist the sequence first so this number is never reused,
+    even for documents created before sequence tracking. */
+ if(inv)await persistSequence(inv.type==="sales"?"INV":"PUR",inv.number);
+ /* Reverse allocations: strip this invoice from every voucher
+    that allocated to it, so the money becomes unallocated
+    advance on that voucher (party balance + cash stay correct,
+    counted once). Other allocated bills keep their paid_amount. */
+ for(const v of allocVouchers){
+  const kept=allocationsOf(v).filter(a=>a.invoice_id!==id);
+  const upd=await sb.from("erp_vouchers").update({
+   allocations:kept,invoice_id:kept.length?kept[0].invoice_id:null}).eq("id",v.id);
+  if(upd.error&&!isMissingColumnError(upd.error))
+   return msg("Allocation reverse cheyyan pattiyilla: "+upd.error.message);
+ }
  const{error}=await sb.from("erp_invoices").delete().eq("id",id);
- if(error)return msg(error.message);msg("Deleted ✅",1);await reload()}
+ if(error)return msg(error.message);
+ await logAudit("delete","invoice",id,inv?inv.number:"",
+  "Deleted "+(inv?inv.type:"")+" "+(inv?inv.number:"")+" · "
+   +(inv?partyName(inv.party_id):"")
+   +(allocTotal?" · allocation reversed "+money(allocTotal):""),
+  inv?inv.total:null);
+ msg("Deleted ✅"+(allocTotal?" Allocation "+money(allocTotal)
+  +" reverse aayi — voucher-il advance aayi nilkkum.":""),1);
+ await reload()}
 
 function invTotals(){return docTotalsCalc(invForm.rows,invForm.gst_percent,invForm.gst_type)}
 function readInvForm(){
@@ -3040,9 +3608,9 @@ async function quickAddParty(){if(!auRequireEdit())return;
 function vInvoiceForm(){
  if(!invForm)startInvoice(tab==="newPurchase"?"purchase":"sales");
  const isSales=invForm.type==="sales";
- const partyOpts=parties.filter(p=>p.type===(isSales?"customer":"supplier"));
+ const partyOpts=activeParties(isSales?"customer":"supplier",invForm.party_id);
  const itemOpts=sel=>`<option value="">— Free text / no item —</option>`+
-  items.map(it=>`<option value="${it.id}" ${it.id===sel?"selected":""}>${esc(it.name)}${isSales?" (Service)":" (stock "+qtyFmt(itemStock(it))+")"}</option>`).join("");
+  activeItems(sel).map(it=>`<option value="${it.id}" ${it.id===sel?"selected":""}>${esc(it.name)}${isSales?" (Service)":" (stock "+qtyFmt(itemStock(it))+")"}</option>`).join("");
  return `<div class="card"><h3>${invForm.id?"Edit":"New"} ${isSales?"Sales Invoice":"Purchase Bill"}</h3>
  <p class="shareNote">${isSales
   ?"Sales = <b>Service</b> — invoice cheyyumbol stock kurayilla, negative stock varilla."
@@ -3105,7 +3673,14 @@ function vInvoiceForm(){
 async function ensureMasterItem(name,hsn,rate,gstPercent){
  const key=normItemName(name);if(!key)return null;
  const existing=items.find(x=>normItemName(x.name)===key);
- if(existing)return existing;
+ if(existing){
+  if(!itemIsActive(existing)){
+   /* purchasing it again reactivates it (best effort) */
+   try{await softDeleteUpdate("erp_items",existing.id,true);
+    existing.status="Active";existing.is_active=true;existing.leaving_date=null;
+   }catch(e){}
+  }
+  return existing}
  try{
   const{data,error}=await sb.from("erp_items").insert({
    name:String(name).trim(),hsn:hsn||"",unit:"Nos",
@@ -3123,6 +3698,8 @@ async function saveInvoice(btn){if(!auRequireEdit())return;
   if(orig&&orig.party_id!==invForm.party_id)
    return msg("Receipt/Payment allocate cheytha bill/invoice-inte party maattan pattilla — aadyam voucher allocation remove cheyyu.");}
  if(!invForm.date)return msg("Date select cheyyu.");
+ if(guardPeriodLock(invForm.date,
+   invForm.id?(invById(invForm.id)||{}).date:""))return;
  const rows=invForm.rows.filter(r=>r.item_name||num(r.qty)*num(r.rate)>0);
  if(!rows.length)return msg("At least one item row add cheyyu.");
  const t=invTotals();
@@ -3162,6 +3739,10 @@ async function saveInvoice(btn){if(!auRequireEdit())return;
    hsn:r.hsn,qty:num(r.qty),rate:num(r.rate),discount_percent:discPct(r),amount:lineNet(r)}));
   const ins=await insertLines("erp_invoice_items",lines);
   if(ins.error)throw ins.error;
+  await persistSequence(payload.type==="sales"?"INV":"PUR",payload.number);
+  await logAudit(invForm.id?"edit":"create","invoice",invId,payload.number,
+   (invForm.id?"Edited ":"Created ")+payload.type+" "+payload.number
+    +" · "+partyName(payload.party_id),payload.total);
   msg(payload.number+" saved ✅"+(saved.droppedProject?" (Project save aayilla — Supabase-il schema-project.sql run cheyyu)":saved.droppedSupplierInv?" (Supplier Invoice Number save aayilla — Supabase-il schema-purchase-payment.sql run cheyyu)":saved.droppedExtras?" (Photos/address save aayilla — Supabase-il schema-photos.sql run cheyyu)":"")+(ins.discountDropped?" (Discount save aayilla — Supabase-il schema-discount.sql run cheyyu)":""),1);
   await loadAll();viewInvoice(invId);
  }catch(e){msg(e.message);btn.disabled=false;btn.textContent="Save"}
@@ -3331,7 +3912,7 @@ function outstandingReminderRows(){
  const custTotals={};
  const rows=invoices.filter(i=>i.type==="sales")
   .map(inv=>{const party=parties.find(p=>p.id===inv.party_id)||{};
-   const balance=r2(num(inv.total)-num(inv.paid_amount));
+   const balance=invoiceBalanceDue(inv);
    return{inv,party,balance,age:invoiceAgeDays(inv)}})
   .filter(r=>r.balance>0.005)
   .sort((a,b)=>b.age-a.age||String(a.inv.date||"").localeCompare(String(b.inv.date||"")));
@@ -3443,7 +4024,8 @@ function vInvoiceView(){
  const party=parties.find(p=>p.id===inv.party_id)||{};
  const lines=invItems.filter(li=>li.invoice_id===inv.id);
  const gst=num(inv.cgst)+num(inv.sgst)+num(inv.igst);
- const bal=r2(num(inv.total)-num(inv.paid_amount));
+ const cnTotal=creditNoteTotalForInvoice(inv.id);
+ const bal=invoiceBalanceDue(inv);
  const photos=docPhotosOf(inv,lines);
  shareInfo={title:(isSales?"Tax Invoice ":"Purchase Bill ")+inv.number+" — "+(settings.company_name||"DEPTO DESIGNS"),
   body:[settings.company_name||"DEPTO DESIGNS",(isSales?"Tax Invoice ":"Purchase Bill ")+inv.number,
@@ -3453,6 +4035,7 @@ function vInvoiceView(){
  return `<div class="card noPrint"><div class="toolbar" style="margin:0">
    <button class="ghost" onclick="go('${isSales?"sales":"purchase"}')">← Back</button>
    <button class="ghost" onclick="editInvoice('${inv.id}')">Edit</button>
+   <button class="ghost" onclick="startCreditNoteFromInvoice('${inv.id}')">${isSales?"Create Credit Note":"Create Debit Note"}</button>
    <span>${statusPill(inv.status)}</span></div>
   ${shareBtnsHtml(photos.length>0)}</div>
  <div ${printAreaAttrs()}>
@@ -3481,6 +4064,7 @@ function vInvoiceView(){
    <div class="trow"><span>Paid</span><b>${money(inv.paid_amount)}</b></div>
    ${allocatedToInvoice(inv.id)?`<div class="trow"><span class="muted">of which via ${isSales?"Receipt":"Payment"} voucher</span><b>${money(allocatedToInvoice(inv.id))}</b></div>`:""}
    ${directPaidAmount(inv)?`<div class="trow"><span class="muted">of which paid directly (${esc(inv.paid_account||"cash")})</span><b>${money(directPaidAmount(inv))}</b></div>`:""}
+   ${cnTotal?`<div class="trow"><span>${isSales?"Credit Note":"Debit Note"} (linked)</span><b>−${money(cnTotal)}</b></div>`:""}
    <div class="trow"><span>Balance due</span><b>${money(bal)}</b></div>
   </div>
   ${docFooterHtml({total:inv.total,note:inv.note,leftSig:"Received by"})}
@@ -3507,11 +4091,10 @@ const DOC_CFG={
 const docsOf=kind=>kind==="quotation"?quotations:salesOrders;
 const docItemsOf=kind=>kind==="quotation"?qItems:soItems;
 const docById=(kind,id)=>docsOf(kind).find(d=>d.id===id);
-function addDaysStr(n){const d=new Date();d.setDate(d.getDate()+n);
- return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
-function nextDocNumber(kind){const cfg=DOC_CFG[kind];let max=0;
- docsOf(kind).forEach(d=>{const mm=String(d.number||"").match(/(\d+)\s*$/);if(mm)max=Math.max(max,+mm[1])});
- return cfg.prefix+String(max+1).padStart(3,"0")}
+/* addDaysStr is defined once near repRange() — see note there. */
+function nextDocNumber(kind){
+ return seqNext(kind==="quotation"?"QTN":"SO",
+  docsOf(kind).map(d=>d.number))}
 function docErrorHtml(){
  if(!docsError)return"";
  return `<div class="card" style="border-top:4px solid var(--gold)"><h3>⚠ One-time setup needed for Quotations &amp; Sales Orders</h3>
@@ -3606,9 +4189,9 @@ async function quickAddDocParty(){if(!auRequireEdit())return;
 function vDocForm(kind){
  if(!docForm||docForm.kind!==kind||docForm.viewId)startDoc(kind);
  const cfg=DOC_CFG[kind],isQ=kind==="quotation";
- const partyOpts=parties.filter(p=>p.type==="customer");
+ const partyOpts=activeParties("customer",docForm.party_id);
  const itemOpts=sel=>`<option value="">— Free text / no item —</option>`+
-  items.map(it=>`<option value="${it.id}" ${it.id===sel?"selected":""}>${esc(it.name)} (Service)</option>`).join("");
+  activeItems(sel).map(it=>`<option value="${it.id}" ${it.id===sel?"selected":""}>${esc(it.name)} (Service)</option>`).join("");
  return docErrorHtml()+`<div class="card"><h3>${docForm.id?"Edit":"New"} ${cfg.label}</h3>
  <div class="grid">
   <div><label>Customer</label><select id="docParty" onchange="onDocPartyPick()">
@@ -3671,6 +4254,8 @@ async function saveDoc(btn){if(!auRequireEdit())return;
  const cfg=DOC_CFG[docForm.kind],isQ=docForm.kind==="quotation";
  if(!docForm.party_id)return msg("Customer select cheyyu (or quick-add).");
  if(!docForm.date)return msg("Date select cheyyu.");
+ if(guardPeriodLock(docForm.date,
+   docForm.id?(docById(docForm.kind,docForm.id)||{}).date:""))return;
  const rows=docForm.rows.filter(r=>r.item_name||num(r.qty)*num(r.rate)>0);
  if(!rows.length)return msg("At least one item row add cheyyu.");
  const t=docTotals();
@@ -3697,6 +4282,10 @@ async function saveDoc(btn){if(!auRequireEdit())return;
    hsn:r.hsn,qty:num(r.qty),rate:num(r.rate),discount_percent:discPct(r),amount:lineNet(r)}));
   const ins=await insertLines(cfg.itemTable,lines);
   if(ins.error)throw ins.error;
+  await persistSequence(docForm.kind==="quotation"?"QTN":"SO",payload.number);
+  await logAudit(docForm.id?"edit":"create",docForm.kind,docId,payload.number,
+   (docForm.id?"Edited ":"Created ")+cfg.label+" "+payload.number
+    +" · "+partyName(payload.party_id),payload.total);
   msg(payload.number+" saved ✅"+(saved.droppedProject?" (Project save aayilla — Supabase-il schema-project.sql run cheyyu)":saved.droppedExtras?" (Photos/address save aayilla — Supabase-il schema-photos.sql run cheyyu)":"")+(ins.discountDropped?" (Discount save aayilla — Supabase-il schema-discount.sql run cheyyu)":""),1);
   await loadAll();viewDoc(docForm.kind,docId);
  }catch(e){msg(e.message);btn.disabled=false;btn.textContent="Save"}
@@ -3741,9 +4330,15 @@ function vDocList(kind){
 }
 async function deleteDoc(kind,id){if(!auRequireEdit())return;
  const cfg=DOC_CFG[kind],d=docById(kind,id);
- if(!confirm("Delete "+(d?d.number:"this "+cfg.label.toLowerCase())+"? Its item lines will also be deleted."))return;
+ if(d&&guardPeriodLock(d.date))return;
+ if(!confirm("Delete "+(d?d.number:"this "+cfg.label.toLowerCase())
+  +"? Its item lines will also be deleted. Number veendum use cheyyilla."))return;
+ if(d)await persistSequence(kind==="quotation"?"QTN":"SO",d.number);
  const{error}=await sb.from(cfg.table).delete().eq("id",id);
- if(error)return msg(error.message);msg("Deleted ✅",1);await reload();
+ if(error)return msg(error.message);
+ await logAudit("delete",kind,id,d?d.number:"",
+  "Deleted "+cfg.label+" "+(d?d.number:""),d?d.total:null);
+ msg("Deleted ✅",1);await reload();
 }
 async function convertQuotation(id,btn){if(!auRequireEdit())return;
  if(docsError)return msg("Aadyam Supabase SQL Editor-il schema-quotations.sql run cheyyu, pinne page refresh cheyyu.");
@@ -3752,6 +4347,7 @@ async function convertQuotation(id,btn){if(!auRequireEdit())return;
  if(existing){msg(q.number+" already converted aanu — Sales Order "+existing.number+" open cheyyunnu.",1);
   viewDoc("order",existing.id);return}
  if(q.status==="Converted"){msg(q.number+" already Converted aanu, pakshe linked Sales Order kandilla. Duplicate undaavathirikkan Sales Orders list check cheyyu.");return}
+ if(guardPeriodLock(todayStr()))return;
  if(!confirm("Create Sales Order from "+q.number+" ("+partyName(q.party_id)+", "+money(q.total)+")?"))return;
  if(btn){btn.disabled=true;btn.textContent="Creating…"}
  let soId="";
@@ -3770,6 +4366,9 @@ async function convertQuotation(id,btn){if(!auRequireEdit())return;
    rate:num(li.rate),discount_percent:num(li.discount_percent),amount:num(li.amount)}));
   if(lines.length){const ins=await insertLines("erp_sales_order_items",lines);
    if(ins.error)throw ins.error}
+  await persistSequence("SO",payload.number);
+  await logAudit("create","order",soId,payload.number,
+   "Created Sales Order "+payload.number+" from Quotation "+q.number,payload.total);
   const upd=await sb.from("erp_quotations")
    .update({status:"Converted",converted_sales_order_id:soId}).eq("id",q.id);
   await loadAll();
@@ -3788,6 +4387,7 @@ async function invoiceFromOrder(id,btn){if(!auRequireEdit())return;
   viewInvoice(o.invoice_id);return}
  if(o.status==="Invoiced"){msg(o.number+" already Invoiced aanu, pakshe linked invoice kandilla. Duplicate undaavathirikkan Sales Invoices list check cheyyu.");return}
  if(o.status==="Cancelled")return msg(o.number+" Cancelled aanu — invoice create cheyyan pattilla.");
+ if(guardPeriodLock(todayStr()))return;
  if(!confirm("Create Sales Invoice from "+o.number+" ("+partyName(o.party_id)+", "+money(o.total)+
   (num(o.paid_amount)>0?", advance "+money(o.paid_amount)+" paid aayi varum":"")+")?"))return;
  if(btn){btn.disabled=true;btn.textContent="Creating…"}
@@ -3810,6 +4410,9 @@ async function invoiceFromOrder(id,btn){if(!auRequireEdit())return;
    rate:num(li.rate),discount_percent:num(li.discount_percent),amount:num(li.amount)}));
   if(lines.length){const ins=await insertLines("erp_invoice_items",lines);
    if(ins.error)throw ins.error}
+  await persistSequence("INV",payload.number);
+  await logAudit("create","invoice",invId,payload.number,
+   "Created Sales Invoice "+payload.number+" from Sales Order "+o.number,payload.total);
   const upd=await sb.from("erp_sales_orders")
    .update({status:"Invoiced",invoice_id:invId,invoice_number:payload.number}).eq("id",o.id);
   await loadAll();
@@ -3875,6 +4478,277 @@ function vDocView(kind){
   ${docFooterHtml({total:d.total,note:d.note,terms:d.terms||settings.terms||"",
     leftSig:isQ?"Accepted by (Customer)":"Received by (Customer)"})}
   ${photosHtml(photos)}
+ </div>`;
+}
+
+
+/* ---------- CREDIT / DEBIT NOTES ----------
+   Credit Note (sales, DEPTO-CN-xxx): sales return / rate
+   reduction — reduces sales, output GST, customer receivable.
+   Debit Note (purchase, DEPTO-DN-xxx): purchase return —
+   reduces purchases, ITC, supplier payable. Amount-based
+   (taxable + GST), optionally linked to the original invoice;
+   stock qty is not auto-changed (Manual Stock Out for returned
+   material). Numbers are sequence-tracked, never reused. */
+function creditNoteErrorHtml(){
+ if(!creditNoteError)return"";
+ return `<div class="card" style="border-top:4px solid var(--gold)"><h3>⚠ One-time setup needed for Credit / Debit Notes</h3>
+ <p class="muted" style="font-size:14px;line-height:1.7">The credit-notes table is not in Supabase yet, so notes cannot save.
+ Open your Supabase project → <b>SQL Editor</b> → paste and run <b>schema-gst-credit-notes.sql</b>, then refresh.
+ Everything else keeps working.</p><p class="muted">Details: ${esc(creditNoteError)}</p></div>`}
+function nextCreditNoteNumber(type){
+ return seqNext(type==="credit"?"CN":"DN",
+  creditNotes.filter(cn=>cn.type===type).map(cn=>cn.number))}
+function startCreditNote(type,existing,fromInvoice){
+ if(existing){
+  cnForm={id:existing.id,type:existing.type,number:existing.number,
+   date:existing.date,party_id:existing.party_id||"",
+   invoice_id:existing.invoice_id||"",invoice_number:existing.invoice_number||"",
+   taxable:num(existing.taxable),gst_percent:num(existing.gst_percent),
+   gst_type:existing.gst_type||"CGST_SGST",note:existing.note||""};
+ }else if(fromInvoice){
+  const inv=fromInvoice;
+  cnForm={id:"",type:inv.type==="sales"?"credit":"debit",
+   number:nextCreditNoteNumber(inv.type==="sales"?"credit":"debit"),
+   date:todayStr(),party_id:inv.party_id||"",invoice_id:inv.id,
+   invoice_number:inv.number||"",taxable:num(inv.taxable),
+   gst_percent:num(inv.gst_percent),gst_type:inv.gst_type||"CGST_SGST",
+   note:"Against "+(inv.type==="sales"?"Tax Invoice ":"Purchase Bill ")+inv.number};
+ }else{
+  cnForm={id:"",type:type||"credit",
+   number:nextCreditNoteNumber(type||"credit"),date:todayStr(),
+   party_id:"",invoice_id:"",invoice_number:"",taxable:0,
+   gst_percent:18,gst_type:"CGST_SGST",note:""};
+ }
+}
+function startCreditNoteFromInvoice(invId){
+ const inv=invById(invId);if(!inv)return;
+ startCreditNote(null,null,inv);tab="creditNotes";render();
+ window.scrollTo({top:0})}
+function editCreditNote(id){
+ const cn=creditNotes.find(x=>x.id===id);if(!cn)return;
+ startCreditNote(cn.type,cn);tab="creditNotes";render();
+ window.scrollTo({top:0})}
+function viewCreditNote(id){cnForm={viewId:id};tab="creditNotes";render();
+ window.scrollTo({top:0})}
+function cnTotalsCalc(taxable,gstPercent,gstType){
+ const tax=r2(Math.max(0,num(taxable)));
+ const gst=r2(tax*num(gstPercent)/100);
+ const cgst=gstType==="IGST"?0:r2(gst/2);
+ const sgst=gstType==="IGST"?0:r2(gst-cgst);
+ const igst=gstType==="IGST"?gst:0;
+ return{taxable:tax,cgst,sgst,igst,gst,total:r2(tax+gst)}}
+function readCnForm(){
+ if(!$("cnNumber")||!cnForm||cnForm.viewId)return;
+ cnForm.type=$("cnType").value;cnForm.number=$("cnNumber").value.trim();
+ cnForm.date=$("cnDate").value;cnForm.party_id=$("cnParty").value;
+ cnForm.invoice_id=$("cnInvoice").value;
+ const inv=invById(cnForm.invoice_id);
+ cnForm.invoice_number=inv?inv.number:cnForm.invoice_number;
+ cnForm.taxable=num($("cnTaxable").value);
+ cnForm.gst_percent=num($("cnGstPct").value);
+ cnForm.gst_type=$("cnGstType").value;cnForm.note=$("cnNote").value.trim();
+}
+function refreshCnTotals(){
+ readCnForm();const t=cnTotalsCalc(cnForm.taxable,cnForm.gst_percent,cnForm.gst_type);
+ const box=$("cnTotalsBox");
+ if(box)box.innerHTML=cnTotalsHtml(t)}
+function cnTotalsHtml(t){
+ return `<div class="trow"><span>Taxable Amount</span><b>${money(t.taxable)}</b></div>
+ ${cnForm.gst_type==="IGST"
+  ?`<div class="trow"><span>IGST (${qtyFmt(cnForm.gst_percent)}%)</span><b>${money(t.igst)}</b></div>`
+  :`<div class="trow"><span>CGST (${qtyFmt(cnForm.gst_percent/2)}%)</span><b>${money(t.cgst)}</b></div>
+    <div class="trow"><span>SGST (${qtyFmt(cnForm.gst_percent/2)}%)</span><b>${money(t.sgst)}</b></div>`}
+ <div class="trow"><span>Total GST</span><b>${money(t.gst)}</b></div>
+ <div class="trow grand"><span>Grand Total</span><span>${money(t.total)}</span></div>`}
+function onCnTypeChange(){
+ readCnForm();
+ const type=$("cnType").value;
+ cnForm={...cnForm,type,party_id:"",invoice_id:"",invoice_number:"",
+  number:cnForm.id?cnForm.number:nextCreditNoteNumber(type)};
+ render()}
+function onCnPartyChange(){
+ readCnForm();cnForm.invoice_id="";cnForm.invoice_number="";render()}
+function onCnInvoiceChange(){
+ readCnForm();
+ const inv=invById(cnForm.invoice_id);
+ if(inv){cnForm.invoice_number=inv.number;
+  if(!cnForm.taxable)cnForm.taxable=num(inv.taxable);
+  cnForm.gst_percent=num(inv.gst_percent);
+  cnForm.gst_type=inv.gst_type||"CGST_SGST"}
+ render()}
+function vCreditNotes(){
+ if(cnForm&&cnForm.viewId)return vCreditNoteView();
+ if(!cnForm)startCreditNote("credit");
+ const isCredit=cnForm.type==="credit";
+ const partyOpts=activeParties(isCredit?"customer":"supplier",cnForm.party_id);
+ const invType=isCredit?"sales":"purchase";
+ const invOpts=invoices.filter(i=>i.type===invType
+   &&(!cnForm.party_id||i.party_id===cnForm.party_id))
+  .sort((a,b)=>(b.date||"").localeCompare(a.date||""));
+ const t=cnTotalsCalc(cnForm.taxable,cnForm.gst_percent,cnForm.gst_type);
+ let list=[...creditNotes];
+ if(!curAllMonths)list=list.filter(cn=>inSelMonth(cn.date));
+ list.sort((a,b)=>(b.date||"").localeCompare(a.date||""));
+ const listTot=list.reduce((x,cn)=>x+num(cn.total),0);
+ return creditNoteErrorHtml()+`<div class="card">
+ <h3>${cnForm.id?"Edit":"New"} ${isCredit?"Credit Note":"Debit Note"}</h3>
+ <p class="shareNote">${isCredit
+  ?"Credit Note sales-um output GST-yum customer receivable-um kurakkum (sales return / rate kuravu)."
+  :"Debit Note purchase-um ITC-yum supplier payable-um kurakkum (purchase return). Stock qty automatic kurayilla — returned material Manual Stock Out cheyyu."}</p>
+ <div class="grid">
+  <div><label>Type</label><select id="cnType" onchange="onCnTypeChange()">
+   <option value="credit" ${isCredit?"selected":""}>Credit Note (Sales)</option>
+   <option value="debit" ${!isCredit?"selected":""}>Debit Note (Purchase)</option></select></div>
+  <div><label>Number</label><input id="cnNumber" value="${esc(cnForm.number)}"></div>
+  <div><label>Date</label><input id="cnDate" type="date" value="${esc(cnForm.date)}"></div>
+  <div><label>${isCredit?"Customer":"Supplier"}</label>
+   <select id="cnParty" onchange="onCnPartyChange()">
+   <option value="">— Select —</option>
+   ${partyOpts.map(x=>`<option value="${x.id}" ${x.id===cnForm.party_id?"selected":""}>${esc(x.name)}</option>`).join("")}</select></div>
+  <div><label>Against ${isCredit?"Sales Invoice":"Purchase Bill"} (optional)</label>
+   <select id="cnInvoice" onchange="onCnInvoiceChange()">
+   <option value="">— No linked invoice —</option>
+   ${invOpts.map(i=>`<option value="${i.id}" ${i.id===cnForm.invoice_id?"selected":""}>${esc(i.number)} · ${fmtDate(i.date)} · ${money(i.total)}</option>`).join("")}</select></div>
+  <div><label>Taxable Amount ₹</label>
+   <input id="cnTaxable" type="number" step="any" min="0" value="${cnForm.taxable||""}" oninput="refreshCnTotals()"></div>
+  <div><label>GST Type</label><select id="cnGstType" onchange="refreshCnTotals()">
+   <option value="CGST_SGST" ${cnForm.gst_type==="CGST_SGST"?"selected":""}>CGST + SGST</option>
+   <option value="IGST" ${cnForm.gst_type==="IGST"?"selected":""}>IGST</option></select></div>
+  <div><label>GST %</label>
+   <input id="cnGstPct" type="number" step="any" min="0" value="${cnForm.gst_percent}" oninput="refreshCnTotals()"></div>
+ </div>
+ <label>Reason / Note</label>
+ <input id="cnNote" value="${esc(cnForm.note||"")}" placeholder="e.g. Sales return / rate difference">
+ <div class="totalsBox" id="cnTotalsBox" style="margin-top:18px">${cnTotalsHtml(t)}</div>
+ <div class="rowBtns">
+  <button onclick="saveCreditNote(this)">💾 Save ${isCredit?"Credit Note":"Debit Note"}</button>
+  ${cnForm.id?`<button class="ghost" onclick="startCreditNote('credit');render()">Cancel edit</button>`:""}
+ </div></div>
+ <div class="card"><h3>Credit / Debit Notes ${curAllMonths?"(all months)":"— "+monthLabelText()}</h3>
+ ${searchBox("Search number, party, invoice…")}
+ ${list.length?`<div class="scroll"><table><thead><tr><th>Number</th><th>Type</th>
+  <th>Date</th><th>Party</th><th>Against</th>
+  <th class="right">Taxable</th><th class="right">GST</th>
+  <th class="right">Total</th><th></th></tr></thead>
+  <tbody>${list.map(cn=>`<tr data-search="${esc((cn.number+" "+cn.type+" "+partyName(cn.party_id)+" "+(cn.invoice_number||"")+" "+cn.date).toLowerCase())}">
+   <td><b>${esc(cn.number)}</b></td>
+   <td>${cn.type==="credit"?"Credit Note":"Debit Note"}</td>
+   <td style="white-space:nowrap">${fmtDate(cn.date)}</td>
+   <td>${esc(partyName(cn.party_id))}</td>
+   <td>${esc(cn.invoice_number||"—")}</td>
+   <td class="right">${money(cn.taxable)}</td>
+   <td class="right">${money(num(cn.cgst)+num(cn.sgst)+num(cn.igst))}</td>
+   <td class="right"><b>${money(cn.total)}</b></td>
+   <td style="white-space:nowrap">
+    <button class="small ghost" onclick="viewCreditNote('${cn.id}')">View</button>
+    <button class="small ghost" onclick="editCreditNote('${cn.id}')">Edit</button>
+    <button class="small danger" onclick="deleteCreditNote('${cn.id}')">Delete</button></td></tr>`).join("")}</tbody>
+  <tfoot><tr class="tot"><td colspan="7">Total (${list.length})</td>
+   <td class="right">${money(listTot)}</td><td></td></tr></tfoot></table></div>`
+  :`<div class="emptyState"><div class="emptyTitle">No credit / debit notes ${curAllMonths?"yet":"in "+monthLabelText()}</div>
+    <p class="muted">Invoice view-il ninnu Create Credit Note / Debit Note cheyyam, allenkil mukalile form use cheyyu.</p></div>`}
+ </div>`;
+}
+async function saveCreditNote(btn){
+ if(!auRequireEdit())return;
+ if(creditNoteError)
+  return msg("Aadyam Supabase SQL Editor-il schema-gst-credit-notes.sql run cheyyu, pinne page refresh cheyyu.");
+ readCnForm();
+ if(!cnForm.party_id)return msg("Party select cheyyu.");
+ if(!cnForm.date)return msg("Date select cheyyu.");
+ if(guardPeriodLock(cnForm.date,
+   cnForm.id?(creditNotes.find(x=>x.id===cnForm.id)||{}).date:""))return;
+ const t=cnTotalsCalc(cnForm.taxable,cnForm.gst_percent,cnForm.gst_type);
+ if(t.taxable<=0)return msg("Taxable amount type cheyyu.");
+ const linked=invById(cnForm.invoice_id);
+ if(linked){
+  const others=creditNotes.filter(cn=>cn.invoice_id===linked.id&&cn.id!==cnForm.id)
+   .reduce((x,cn)=>x+num(cn.total),0);
+  if(r2(others+t.total)>num(linked.total)+0.004)
+   return msg("Credit/Debit note total linked invoice total ("+money(linked.total)
+    +")-inekkal kooduthal aavan pattilla. Already notes: "+money(others)+".");
+ }
+ const payload={type:cnForm.type,
+  number:cnForm.number||nextCreditNoteNumber(cnForm.type),
+  date:cnForm.date,party_id:cnForm.party_id,
+  invoice_id:cnForm.invoice_id||null,
+  invoice_number:linked?linked.number:(cnForm.invoice_number||""),
+  taxable:t.taxable,cgst:t.cgst,sgst:t.sgst,igst:t.igst,
+  gst_percent:num(cnForm.gst_percent),gst_type:cnForm.gst_type,
+  total:t.total,note:cnForm.note||""};
+ btn.disabled=true;btn.textContent="Saving…";
+ const wasEdit=!!cnForm.id;
+ const res=cnForm.id
+  ?await sb.from("erp_credit_notes").update(payload).eq("id",cnForm.id).select().single()
+  :await sb.from("erp_credit_notes").insert(payload).select().single();
+ btn.disabled=false;
+ if(res.error)return msg(res.error.message);
+ await persistSequence(payload.type==="credit"?"CN":"DN",payload.number);
+ await logAudit(wasEdit?"edit":"create",
+  payload.type==="credit"?"credit_note":"debit_note",
+  res.data?res.data.id:cnForm.id,payload.number,
+  (wasEdit?"Edited ":"Created ")
+   +(payload.type==="credit"?"Credit Note ":"Debit Note ")+payload.number
+   +" · "+partyName(payload.party_id)
+   +(payload.invoice_number?" against "+payload.invoice_number:""),
+  payload.total);
+ msg(payload.number+" saved ✅ — "
+  +(payload.type==="credit"?"sales / GST / receivable kuranju."
+    :"purchase / ITC / payable kuranju."),1);
+ startCreditNote(payload.type);
+ await reload();tab="creditNotes";render();
+}
+async function deleteCreditNote(id){
+ if(!auRequireEdit())return;
+ const cn=creditNotes.find(x=>x.id===id);
+ if(cn&&guardPeriodLock(cn.date))return;
+ if(!confirm("Delete "+(cn?cn.number:"this note")
+  +"? Sales/purchase, GST, party balance ellam thirichu varum. Number veendum use cheyyilla."))return;
+ if(cn)await persistSequence(cn.type==="credit"?"CN":"DN",cn.number);
+ const{error}=await sb.from("erp_credit_notes").delete().eq("id",id);
+ if(error)return msg(error.message);
+ await logAudit("delete",cn&&cn.type==="credit"?"credit_note":"debit_note",
+  id,cn?cn.number:"","Deleted "+(cn?cn.number:"note"),cn?cn.total:null);
+ msg("Deleted ✅",1);startCreditNote("credit");await reload();
+ tab="creditNotes";render();
+}
+function vCreditNoteView(){
+ const cn=creditNotes.find(x=>x.id===(cnForm&&cnForm.viewId));
+ if(!cn)return emptyState("Note not found","It may have been deleted.",
+  `<button onclick="startCreditNote('credit');tab='creditNotes';render()">Back to Credit / Debit Notes</button>`);
+ const isCredit=cn.type==="credit";
+ const party=parties.find(x=>x.id===cn.party_id)||{};
+ const gst=num(cn.cgst)+num(cn.sgst)+num(cn.igst);
+ shareInfo={title:(isCredit?"Credit Note ":"Debit Note ")+cn.number
+   +" — "+(settings.company_name||"DEPTO DESIGNS"),
+  body:[settings.company_name||"DEPTO DESIGNS",
+   (isCredit?"Credit Note ":"Debit Note ")+cn.number,
+   "Date: "+fmtDate(cn.date),
+   (isCredit?"Customer: ":"Supplier: ")+(party.name||"—"),
+   ...(cn.invoice_number?["Against: "+cn.invoice_number]:[]),
+   "Taxable: "+money(cn.taxable),"GST: "+money(gst),
+   "Total: "+money(cn.total)].join("\n")};
+ return `<div class="card noPrint"><div class="toolbar" style="margin:0">
+   <button class="ghost" onclick="startCreditNote('${cn.type}');tab='creditNotes';render()">← Back</button>
+   <button class="ghost" onclick="editCreditNote('${cn.id}')">Edit</button></div>
+  ${shareBtnsHtml()}</div>
+ <div ${printAreaAttrs()}>
+  ${docHeaderHtml(isCredit?"Credit Note":"Debit Note",
+    isCredit?"Customer":"Supplier",party,"",
+    {number:cn.number,rows:["Number: <b>"+esc(cn.number)+"</b>",
+     "Date: <b>"+fmtDate(cn.date)+"</b>",
+     ...(cn.invoice_number?["Against Invoice: <b>"+esc(cn.invoice_number)+"</b>"]:[])]})}
+  <div class="totalsBox" style="margin-top:18px">
+   <div class="trow"><span>Taxable Amount</span><b>${money(cn.taxable)}</b></div>
+   ${cn.gst_type==="IGST"
+     ?`<div class="trow"><span>IGST (${qtyFmt(cn.gst_percent)}%)</span><b>${money(cn.igst)}</b></div>`
+     :`<div class="trow"><span>CGST (${qtyFmt(num(cn.gst_percent)/2)}%)</span><b>${money(cn.cgst)}</b></div>
+       <div class="trow"><span>SGST (${qtyFmt(num(cn.gst_percent)/2)}%)</span><b>${money(cn.sgst)}</b></div>`}
+   <div class="trow"><span>Total GST</span><b>${money(gst)}</b></div>
+   <div class="trow grand"><span>Grand Total</span><span>${money(cn.total)}</span></div>
+  </div>
+  ${docFooterHtml({total:cn.total,note:cn.note,leftSig:"Received by"})}
  </div>`;
 }
 
@@ -3984,15 +4858,18 @@ function voucherFormHtml(){
  const v=vouchers.find(x=>x.id===editVoucherId)||{};
  const type=editVoucherId?v.type:voucherType;
  const title={receipt:"Receipt (money from customer)",payment:"Payment (money to supplier)",
-  expense:"Expense",income:"Income",transfer:"Transfer (Cash ⇄ Bank)"}[type];
- const partyList=type==="receipt"?parties.filter(p=>p.type==="customer")
-  :type==="payment"?parties.filter(p=>p.type==="supplier"):[];
+  expense:"Expense",income:"Income",transfer:"Transfer (Cash ⇄ Bank)",
+  gst_payment:"GST Payment (Duties & Taxes kurayum, expense alla)",
+  salary_payment:"Salary Payment (payable kurayum, expense alla)"}[type]
+  ||voucherTypeLabel(type);
+ const partyList=type==="receipt"?activeParties("customer",v.party_id)
+  :type==="payment"?activeParties("supplier",v.party_id):[];
  const cats=type==="expense"?EXP_CATS:type==="income"?INC_CATS:[];
  return `<div class="card"><h3>${editVoucherId?"Edit":"New"} ${title}</h3>
  <div class="grid">
   <div><label>Type</label><select id="vType" onchange="voucherType=this.value;editVoucherId='';render()">
-   ${["receipt","payment","expense","income","transfer"].map(t=>
-    `<option value="${t}" ${t===type?"selected":""}>${t[0].toUpperCase()+t.slice(1)}</option>`).join("")}</select></div>
+   ${["receipt","payment","expense","income","transfer","gst_payment","salary_payment"].map(t=>
+    `<option value="${t}" ${t===type?"selected":""}>${voucherTypeLabel(t)}</option>`).join("")}</select></div>
   <div><label>Date</label><input id="vDate" type="date" value="${esc(v.date||todayStr())}"></div>
   <div><label>Amount ₹</label><input id="vAmount" type="number" step="any" min="0" value="${v.amount??""}" placeholder="0.00"
    oninput="refreshAllocPanel(true)"></div>
@@ -4027,13 +4904,19 @@ async function saveVoucher(btn){if(!auRequireEdit())return;
  const payload={type,date:$("vDate").value,amount:num($("vAmount").value),
   party_id:$("vParty")?($("vParty").value||null):null,
   account:$("vAccount").value,
-  category:$("vCat")?(($("vCatCustom")&&$("vCatCustom").value.trim())||$("vCat").value):"",
+  category:type==="gst_payment"?"GST Payment"
+   :type==="salary_payment"?"Salary Payment"
+   :$("vCat")?(($("vCatCustom")&&$("vCatCustom").value.trim())||$("vCat").value):"",
   note:$("vNote").value.trim(),
   project:$("vProject")?$("vProject").value.trim():"",
   transfer_to:type==="transfer"?$("vTransferTo").value:null,
   allocations,invoice_id:allocations.length?allocations[0].invoice_id:null};
  if(!payload.date)return msg("Date select cheyyu.");
+ if(guardPeriodLock(payload.date,
+   editVoucherId?(vouchers.find(x=>x.id===editVoucherId)||{}).date:""))return;
  if(payload.amount<=0)return msg("Amount type cheyyu.");
+ if(type==="salary_payment"&&!/\(\d{4}-\d{2}\)/.test(payload.note))
+  return msg("Salary Payment Staff → Salary / Total Payable page-ile Record Salary Payment vazhi enter cheyyu — appol month link aayi Salary Payable kurayum.");
  if(isAllocType&&!payload.party_id)return msg("Party select cheyyu.");
  if(type==="transfer"&&payload.account===payload.transfer_to)return msg("From and To account same aavan pattilla.");
  if(isAllocType&&allocations.length){
@@ -4049,23 +4932,34 @@ async function saveVoucher(btn){if(!auRequireEdit())return;
  const oldVoucher=editVoucherId?vouchers.find(x=>x.id===editVoucherId):null;
  const oldAlloc=oldVoucher?allocationsOf(oldVoucher):[];
  btn.disabled=true;
- let res=editVoucherId?await sb.from("erp_vouchers").update(payload).eq("id",editVoucherId)
-                        :await sb.from("erp_vouchers").insert(payload);
+ const wasEdit=!!editVoucherId,editId=editVoucherId;
+ let res=editVoucherId?await sb.from("erp_vouchers").update(payload).eq("id",editVoucherId).select().single()
+                        :await sb.from("erp_vouchers").insert(payload).select().single();
  let droppedAlloc=false,droppedProject=false;
  if(res.error&&isMissingColumnError(res.error)){
   const{allocations:_a,invoice_id:_i,project:_p,...rest}=payload;
   droppedProject=!!String(_p||"").trim();
-  res=editVoucherId?await sb.from("erp_vouchers").update(rest).eq("id",editVoucherId)
-                   :await sb.from("erp_vouchers").insert(rest);
+  res=editVoucherId?await sb.from("erp_vouchers").update(rest).eq("id",editVoucherId).select().single()
+                   :await sb.from("erp_vouchers").insert(rest).select().single();
   if(!res.error)droppedAlloc=true;
  }
- if(res.error){btn.disabled=false;return msg(res.error.message)}
+ if(res.error){btn.disabled=false;
+  if(/check|constraint/i.test(res.error.message||"")
+     &&(type==="gst_payment"||type==="salary_payment"))
+   return msg(voucherTypeLabel(type)+" save aayilla — Supabase-il schema-gst-credit-notes.sql run cheyyu (voucher type check update).");
+  return msg(res.error.message)}
  if(!droppedAlloc){
   const err=await applyAllocationDeltas(oldAlloc,allocations);
   if(err){btn.disabled=false;await reload();
    return msg("Voucher saved, pakshe bill/invoice update fail aayi: "+err.message)}
  }
  editVoucherId="";
+ await logAudit(wasEdit?"edit":"create","voucher",
+  res.data?res.data.id:editId,voucherTypeLabel(type),
+  (wasEdit?"Edited ":"Created ")+voucherTypeLabel(type)+" "+money(payload.amount)
+   +(payload.party_id?" · "+partyName(payload.party_id):"")
+   +(payload.category?" · "+payload.category:"")+" ("+payload.account+")",
+  payload.amount);
  msg("Saved ✅"+(droppedProject
   ?" (Project save aayilla — Supabase-il schema-project.sql run cheyyu)"
   :droppedAlloc&&allocations.length
@@ -4073,13 +4967,18 @@ async function saveVoucher(btn){if(!auRequireEdit())return;
  await reload();
 }
 async function deleteVoucher(id){if(!auRequireEdit())return;
- if(!confirm("Delete this voucher?"))return;
  const old=vouchers.find(x=>x.id===id);
+ if(old&&guardPeriodLock(old.date))return;
+ if(!confirm("Delete this voucher?"))return;
  const{error}=await sb.from("erp_vouchers").delete().eq("id",id);
  if(error)return msg(error.message);
  if(old&&allocationsOf(old).length){
   const err=await applyAllocationDeltas(allocationsOf(old),[]);
   if(err){await reload();return msg("Voucher deleted, pakshe bill/invoice reverse fail aayi: "+err.message)}}
+ await logAudit("delete","voucher",id,old?voucherTypeLabel(old.type):"",
+  "Deleted "+(old?voucherTypeLabel(old.type)+" "+money(old.amount):"voucher")
+   +(old&&old.party_id?" · "+partyName(old.party_id):""),
+  old?old.amount:null);
  msg("Deleted ✅",1);await reload()}
 function voucherRowsHtml(list){
  if(!list.length)return `<div class="emptyState"><div class="emptyTitle">No entries ${curAllMonths?"yet":"in "+monthLabelText()}</div>
@@ -4088,7 +4987,7 @@ function voucherRowsHtml(list){
  return `<div class="scroll"><table><thead><tr><th>Date</th><th>Type</th><th>Party / Category</th>
   <th>Account</th><th>Note</th><th class="right">Amount</th><th></th></tr></thead>
  <tbody>${list.map(v=>`<tr data-search="${esc((v.type+" "+partyName(v.party_id)+" "+(v.category||"")+" "+(v.project||"")+" "+(v.note||"")+" "+allocSummaryText(v)+" "+v.date).toLowerCase())}">
-  <td style="white-space:nowrap">${fmtDate(v.date)}</td><td><b>${esc(v.type[0].toUpperCase()+v.type.slice(1))}</b></td>
+  <td style="white-space:nowrap">${fmtDate(v.date)}</td><td><b>${esc(voucherTypeLabel(v.type))}</b></td>
   <td>${v.party_id?esc(partyName(v.party_id)):esc(v.category||"—")}${v.party_id&&v.category?" · "+esc(v.category):""}
    ${allocSummaryText(v)?`<br><span class="muted">${esc(allocSummaryText(v))}</span>`:""}
    ${(v.type==="receipt"||v.type==="payment")&&voucherUnallocated(v)>0.004?`<br><span class="muted">Unallocated advance: ${money(voucherUnallocated(v))}</span>`:""}</td>
@@ -4100,7 +4999,7 @@ function voucherRowsHtml(list){
 }
 function vVoucherList(type){
  let list=vouchers.filter(v=>v.type===type);
- if(type==="expense")list=vouchers.filter(v=>["expense","income","transfer"].includes(v.type));
+ if(type==="expense")list=vouchers.filter(v=>["expense","income","transfer","gst_payment","salary_payment"].includes(v.type));
  if(listPeriod)list=list.filter(v=>v.date>=listPeriod.from&&v.date<=listPeriod.to);
  else if(!curAllMonths)list=list.filter(v=>inSelMonth(v.date));
  if(expenseCatFilter==="__income")list=list.filter(v=>v.type==="income");
@@ -4108,7 +5007,7 @@ function vVoucherList(type){
   &&/direct|labou?r|wage|freight|transport|loading/i.test(v.category||""));
  else if(expenseCatFilter)list=list.filter(v=>(v.category||"Miscellaneous")===expenseCatFilter);
  list=[...list].sort((a,b)=>(b.date||"").localeCompare(a.date||""));
- const titles={receipt:"Receipts",payment:"Payments",expense:"Expenses, Income & Transfers"};
+ const titles={receipt:"Receipts",payment:"Payments",expense:"Expenses, Income, Transfers, GST & Salary Payments"};
  return (listPeriod||expenseCatFilter?filterChipHtml("Detail filter — "
    +(expenseCatFilter==="__income"?"Other Income":expenseCatFilter==="__direct"?"Direct Expenses"
      :expenseCatFilter||"Expenses")
@@ -4181,7 +5080,7 @@ function onJournalType(i){
 }
 function journalFormHtml(){
  if(!journalForm)startJournal();
- const partyOpts=sel=>`<option value="">— No party —</option>`+parties.map(p=>
+ const partyOpts=sel=>`<option value="">— No party —</option>`+parties.filter(p=>partyIsActive(p)||p.id===sel).map(p=>
   `<option value="${p.id}" ${p.id===sel?"selected":""}>${esc(p.name)} (${p.type})</option>`).join("");
  return `<div class="card"><h3>${journalForm.id?"Edit":"New"} Journal Entry</h3>
  <div class="grid">
@@ -4215,6 +5114,8 @@ async function saveJournal(btn){if(!auRequireEdit())return;
  if(journalError)return msg("Aadyam Supabase SQL Editor-il schema-journal.sql run cheyyu, pinne page refresh cheyyu.");
  readJournalForm();
  if(!journalForm.date)return msg("Date select cheyyu.");
+ if(guardPeriodLock(journalForm.date,
+   journalForm.id?(journals.find(x=>x.id===journalForm.id)||{}).date:""))return;
  const lines=journalForm.lines
   .map(l=>({account_type:l.account_type,
    account_name:l.account_name||(JOURNAL_ACCOUNTS.find(a=>a[0]===l.account_type)||[])[1]||"Other",
@@ -4232,19 +5133,29 @@ async function saveJournal(btn){if(!auRequireEdit())return;
  const payload={date:journalForm.date,narration:journalForm.narration.trim(),
   lines,total:td};
  btn.disabled=true;btn.textContent="Saving…";
+ const wasEditJ=!!journalForm.id,editIdJ=journalForm.id;
  const res=journalForm.id
-  ?await sb.from("erp_journal_entries").update(payload).eq("id",journalForm.id)
-  :await sb.from("erp_journal_entries").insert(payload);
+  ?await sb.from("erp_journal_entries").update(payload).eq("id",journalForm.id).select().single()
+  :await sb.from("erp_journal_entries").insert(payload).select().single();
  if(res.error){btn.disabled=false;btn.textContent="💾 Save Journal Entry";return msg(res.error.message)}
+ await logAudit(wasEditJ?"edit":"create","journal",
+  res.data?res.data.id:editIdJ,"Journal",
+  (wasEditJ?"Edited":"Created")+" journal entry "+money(td)
+   +(payload.narration?" · "+payload.narration:""),td);
  msg("Journal entry saved ✅",1);startJournal();await reload();
 }
 function editJournal(id){const j=journals.find(x=>x.id===id);if(!j)return;
  startJournal(j);tab="journals";render();window.scrollTo({top:0})}
 async function deleteJournal(id){if(!auRequireEdit())return;
+ const oldJ=journals.find(x=>x.id===id);
+ if(oldJ&&guardPeriodLock(oldJ.date))return;
  if(!confirm("Delete this journal entry? Its balance effects will also be removed."))return;
  const{error}=await sb.from("erp_journal_entries").delete().eq("id",id);
  if(error)return msg(error.message);
  if(journalForm&&journalForm.id===id)startJournal();
+ await logAudit("delete","journal",id,"Journal",
+  "Deleted journal entry "+money(oldJ?oldJ.total:0)
+   +(oldJ&&oldJ.narration?" · "+oldJ.narration:""),oldJ?oldJ.total:null);
  msg("Deleted ✅",1);await reload();
 }
 function viewJournal(id){journalForm={viewId:id};tab="journalView";render();window.scrollTo({top:0})}
@@ -4327,7 +5238,7 @@ function bookEntries(acct){
    inAmt:l.debit,outAmt:l.credit})})});
  vouchers.forEach(v=>{const eff=voucherEffect(v,acct);if(!eff)return;
   rows.push({date:v.date,created:v.created_at,
-   desc:v.type[0].toUpperCase()+v.type.slice(1)+(v.party_id?" · "+partyName(v.party_id):"")
+   desc:voucherTypeLabel(v.type)+(v.party_id?" · "+partyName(v.party_id):"")
     +(allocSummaryText(v)?" "+allocSummaryText(v):"")+
     (v.category?" · "+v.category:"")+(v.type==="transfer"?" ("+v.account+" → "+v.transfer_to+")":"")+
     (v.note?" · "+v.note:""),
@@ -4366,6 +5277,31 @@ function vBook(acct){
    title+" — "+repLabel()+"\nClosing: "+money(run)+"\nCurrent balance: "+money(accountBalance(acct)));
 }
 
+
+/* ---------- Party / Item deactivate (soft-delete) ----------
+   status='Inactive', is_active=false, leaving_date=deactivation
+   date (schema-soft-delete.sql). Past invoices, statements,
+   balances, stock and reports keep showing the party/item;
+   new-entry selects hide inactive ones (except the party/item
+   already on a document being edited). Hard delete is allowed
+   only when there are no transactions/lines at all. */
+function partyIsActive(x){
+ return !!x&&x.is_active!==false&&x.status!=="Inactive"&&x.status!=="Resigned"}
+function itemIsActive(x){
+ return !!x&&x.is_active!==false&&x.status!=="Inactive"&&x.status!=="Resigned"}
+function activeParties(type,includeId){
+ return parties.filter(x=>(!type||x.type===type)
+  &&(partyIsActive(x)||x.id===includeId))}
+function activeItems(includeId){
+ return items.filter(x=>itemIsActive(x)||x.id===includeId)}
+function inactiveLabel(x){
+ return partyIsActive(x)?"Active"
+  :"Inactive"+(x.leaving_date?" · "+fmtDate(x.leaving_date):"")}
+async function softDeleteUpdate(table,id,active){
+ return sb.from(table).update(active
+  ?{status:"Active",is_active:true,leaving_date:null}
+  :{status:"Inactive",is_active:false,leaving_date:todayStr()}).eq("id",id)}
+
 /* ---------- PARTIES ---------- */
 function vParties(type){
  const isCust=type==="customer";
@@ -4390,14 +5326,19 @@ function vParties(type){
  ${searchBox("Search name, phone, GSTIN…")}
  ${list.length?`<div class="scroll"><table><thead><tr><th>Name</th><th>Phone</th><th>GSTIN</th>
    <th class="right">Opening</th><th class="right">Current Balance</th><th></th></tr></thead>
-  <tbody>${list.map(x=>{const b=partyBalance(x);return`<tr data-search="${esc((x.name+" "+(x.phone||"")+" "+(x.gstin||"")).toLowerCase())}">
-   <td><b>${esc(x.name)}</b>${x.address?`<br><span class="muted">${esc(x.address)}</span>`:""}</td>
+  <tbody>${list.map(x=>{const b=partyBalance(x);return`<tr data-search="${esc((x.name+" "+(x.phone||"")+" "+(x.gstin||"")+" "+inactiveLabel(x)).toLowerCase())}">
+   <td><b>${esc(x.name)}</b>${partyIsActive(x)?"":`<br><span class="pill unpaid">${esc(inactiveLabel(x))}</span>`}${x.address?`<br><span class="muted">${esc(x.address)}</span>`:""}</td>
    <td>${esc(x.phone||"—")}</td><td>${esc(x.gstin||"—")}</td>
    <td class="right">${money(x.opening_balance)} ${esc(x.opening_type||"Dr")}</td>
    <td class="right"><b>${money(Math.abs(b))}</b> <span class="pill ${b>0?"dr":"cr"}">${balLabel(b)}</span></td>
    <td style="white-space:nowrap"><button class="small ghost" onclick="stmtPartyId='${x.id}';go('statement')">Statement</button>
    <button class="small ghost" onclick="editPartyId='${x.id}';render();window.scrollTo({top:0})">Edit</button>
-   <button class="small danger" onclick="deleteParty('${x.id}')">Delete</button></td></tr>`}).join("")}</tbody></table></div>`
+   ${partyIsActive(x)
+     ?`<button class="small ghost" onclick="deactivateParty('${x.id}')">Deactivate</button>`
+     :`<button class="small ghost" onclick="reactivateParty('${x.id}')">Reactivate</button>`}
+   <button class="small danger" onclick="deleteParty('${x.id}')">Delete</button></td></tr>`}).join("")}</tbody></table></div>
+ <p class="muted">Deactivate cheythaal past invoices / statement / balance safe aayi nilkkum,
+ puthiya invoice / voucher select-il party varilla. Transactions ulla party hard delete cheyyan pattilla.</p>`
  :`<div class="emptyState"><div class="emptyTitle">No ${isCust?"customers":"suppliers"} yet</div>
    <p class="muted">Add the first one with the form above.</p></div>`}
  </div>`;
@@ -4414,10 +5355,53 @@ async function saveParty(type,btn){if(!auRequireEdit())return;
  if(res.error){btn.disabled=false;return msg(res.error.message)}
  editPartyId="";msg(payload.name+" saved ✅",1);await reload();
 }
+function partyHasTransactions(id){
+ return invoices.some(i=>i.party_id===id)
+  ||vouchers.some(v=>v.party_id===id)
+  ||creditNotes.some(cn=>cn.party_id===id)
+  ||quotations.some(q=>q.party_id===id)
+  ||salesOrders.some(o=>o.party_id===id)
+  ||projects.some(pr=>pr.customer_id===id)
+  ||journals.some(j=>journalLines(j).some(l=>l.party_id===id))}
+async function deactivateParty(id){
+ if(!auRequireEdit())return;
+ const x=parties.find(p=>p.id===id);if(!x)return;
+ if(!confirm(x.name+" deactivate cheyyano?\n\nPast invoices, statement, balance "
+   +"delete aavilla; puthiya invoice/voucher select-il ee party varilla."))return;
+ const{error}=await softDeleteUpdate("erp_parties",id,false);
+ if(error){
+  if(isMissingColumnError(error))
+   return msg("Deactivate save aayilla — Supabase SQL Editor-il schema-soft-delete.sql run cheyyu, pinne refresh cheyyu.");
+  return msg(error.message)}
+ await logAudit("edit","party",id,x.name,"Deactivated party — "+x.name,null);
+ msg(x.name+" inactive aayi ✅ Past records safe aanu.",1);await reload();
+}
+async function reactivateParty(id){
+ if(!auRequireEdit())return;
+ const x=parties.find(p=>p.id===id);if(!x)return;
+ const{error}=await softDeleteUpdate("erp_parties",id,true);
+ if(error){
+  if(isMissingColumnError(error))
+   return msg("Reactivate save aayilla — Supabase SQL Editor-il schema-soft-delete.sql run cheyyu.");
+  return msg(error.message)}
+ msg(x.name+" Active aayi ✅",1);await reload();
+}
 async function deleteParty(id){if(!auRequireEdit())return;
- if(!confirm("Delete "+partyName(id)+"? Their invoices/vouchers will stay, but without the party name."))return;
+ const x=parties.find(p=>p.id===id);
+ if(partyHasTransactions(id)){
+  if(confirm(partyName(id)+"-inu transactions und — hard delete cheythaal "
+    +"past invoices/statement party name illathe aavum, athu kondu delete blocked aanu."
+    +"\n\nPakaram Deactivate cheyyano? Past records safe aayi nilkkum."))
+   return deactivateParty(id);
+  return;
+ }
+ if(!confirm("Delete "+partyName(id)+"? Ee party-kku transactions onnum illa, "
+   +"permanent delete safe aanu."))return;
  const{error}=await sb.from("erp_parties").delete().eq("id",id);
- if(error)return msg(error.message);msg("Deleted ✅",1);await reload()}
+ if(error)return msg(error.message);
+ await logAudit("delete","party",id,x?x.name:"",
+  "Hard-deleted party with no transactions — "+(x?x.name:""),null);
+ msg("Deleted ✅",1);await reload()}
 
 /* ---------- ITEMS / STOCK ---------- */
 function vItems(){
@@ -4442,7 +5426,7 @@ function vItems(){
    <th class="right">Purchase Qty</th><th class="right">Stock Out Qty</th>
    <th class="right">Current Stock</th><th class="right">Avg Rate</th><th class="right">Stock Value</th><th></th></tr></thead>
   <tbody>${entries.map(x=>{const s=itemStock(x);return`<tr data-search="${esc((x.name+" "+(x.hsn||"")).toLowerCase())}">
-   <td><b>${esc(x.name)}</b>${x.synthetic?`<br><span class="muted">Purchase-il ninnu auto</span>`:""}${(()=>{const a=purchaseAssumed(x);return a.virtual?`<br><span class="muted">Item lines illatha bill — amount stock aayi (qty 1)</span>`:a.assumed?`<br><span class="muted">Qty assumed 1 (qty 0/blank)</span>`:""})()}</td><td>${esc(x.hsn||"—")}</td><td>${esc(x.unit||"Nos")}</td>
+   <td><b>${esc(x.name)}</b>${!x.synthetic&&!itemIsActive(x)?`<br><span class="pill unpaid">${esc(inactiveLabel(x))}</span>`:""}${x.synthetic?`<br><span class="muted">Purchase-il ninnu auto</span>`:""}${(()=>{const a=purchaseAssumed(x);return a.virtual?`<br><span class="muted">Item lines illatha bill — amount stock aayi (qty 1)</span>`:a.assumed?`<br><span class="muted">Qty assumed 1 (qty 0/blank)</span>`:""})()}</td><td>${esc(x.hsn||"—")}</td><td>${esc(x.unit||"Nos")}</td>
    <td class="right">${money(x.rate)}</td><td class="right">${qtyFmt(x.gst_percent)}%</td>
    <td class="right">${qtyFmt(x.opening_stock)}</td>
    <td class="right">${qtyFmt(purchaseQty(x))}</td>
@@ -4451,7 +5435,11 @@ function vItems(){
    <td class="right">${money(itemAvgRate(x))}</td>
    <td class="right">${money(Math.max(s,0)*itemAvgRate(x))}</td>
    <td style="white-space:nowrap">${x.synthetic?`<span class="muted">Auto item</span>`:`<button class="small ghost" onclick="editItemId='${x.id}';render();window.scrollTo({top:0})">Edit</button>
-   <button class="small danger" onclick="deleteItem('${x.id}')">Delete</button>`}</td></tr>`}).join("")}</tbody></table></div>`
+   ${itemIsActive(x)
+     ?`<button class="small ghost" onclick="deactivateItem('${x.id}')">Deactivate</button>`
+     :`<button class="small ghost" onclick="reactivateItem('${x.id}')">Reactivate</button>`}
+   <button class="small danger" onclick="deleteItem('${x.id}')">Delete</button>`}</td></tr>`}).join("")}</tbody></table></div>
+ <p class="muted">Deactivate cheytha item puthiya invoice/quotation select-il varilla; stock-um past lines-um safe aayi nilkkum. Lines ulla item hard delete cheyyan pattilla.</p>`
  :`<div class="emptyState"><div class="emptyTitle">No items yet</div>
    <p class="muted">Purchase bill-il item select cheythathum free-text aayi type cheythathum ivide stock aayi kaanum. Sales invoices are service and never reduce stock; use Manual Stock Out when material goes to a project.</p></div>`}
  </div>`;
@@ -4467,10 +5455,48 @@ async function saveItem(btn){if(!auRequireEdit())return;
  if(res.error){btn.disabled=false;return msg(res.error.message)}
  editItemId="";msg(payload.name+" saved ✅",1);await reload();
 }
+function itemHasLines(id){
+ return invItems.some(li=>li.item_id===id)
+  ||qItems.some(li=>li.item_id===id)
+  ||soItems.some(li=>li.item_id===id)
+  ||stockOuts.some(so=>so.item_id===id)}
+async function deactivateItem(id){
+ if(!auRequireEdit())return;
+ const x=items.find(i=>i.id===id);if(!x)return;
+ if(!confirm(x.name+" deactivate cheyyano? Stock-um past lines-um delete aavilla; "
+   +"puthiya document select-il ee item varilla."))return;
+ const{error}=await softDeleteUpdate("erp_items",id,false);
+ if(error){
+  if(isMissingColumnError(error))
+   return msg("Deactivate save aayilla — Supabase SQL Editor-il schema-soft-delete.sql run cheyyu, pinne refresh cheyyu.");
+  return msg(error.message)}
+ await logAudit("edit","item",id,x.name,"Deactivated item — "+x.name,null);
+ msg(x.name+" inactive aayi ✅",1);await reload();
+}
+async function reactivateItem(id){
+ if(!auRequireEdit())return;
+ const x=items.find(i=>i.id===id);if(!x)return;
+ const{error}=await softDeleteUpdate("erp_items",id,true);
+ if(error){
+  if(isMissingColumnError(error))
+   return msg("Reactivate save aayilla — Supabase SQL Editor-il schema-soft-delete.sql run cheyyu.");
+  return msg(error.message)}
+ msg(x.name+" Active aayi ✅",1);await reload();
+}
 async function deleteItem(id){if(!auRequireEdit())return;
- if(!confirm("Delete this item? Past purchase lines will stay and keep showing in stock by item name."))return;
+ const x=items.find(i=>i.id===id);
+ if(itemHasLines(id)){
+  if(confirm((x?x.name:"Item")+"-inu document/stock-out lines und — hard delete "
+    +"blocked aanu. Pakaram Deactivate cheyyano? Stock-um past lines-um safe aayi nilkkum."))
+   return deactivateItem(id);
+  return;
+ }
+ if(!confirm("Delete this item? Lines onnum illa, permanent delete safe aanu."))return;
  const{error}=await sb.from("erp_items").delete().eq("id",id);
- if(error)return msg(error.message);msg("Deleted ✅",1);await reload()}
+ if(error)return msg(error.message);
+ await logAudit("delete","item",id,x?x.name:"",
+  "Hard-deleted item with no lines — "+(x?x.name:""),null);
+ msg("Deleted ✅",1);await reload()}
 
 
 /* ---------- MANUAL STOCK OUT ----------
@@ -4520,7 +5546,7 @@ function vStockOut(){
   <div><label>Date</label><input id="soDate" type="date" value="${esc(so.date||todayStr())}"></div>
   <div><label>Item *</label><select id="soItem" onchange="onStockOutItem()">
    <option value="">— Select item —</option>
-   ${stockEntries().map(it=>`<option value="${esc(it.id)}" ${it.id===so.item_id?"selected":""}>${esc(it.name)} (stock ${qtyFmt(itemStock(it))} ${esc(it.unit||"Nos")})</option>`).join("")}</select>
+   ${stockEntries().map(it=>`<option value="${esc(it.id)}" ${it.id===so.item_id?"selected":""}>${esc(it.name)}${!it.synthetic&&!itemIsActive(it)?" (Inactive)":""} (stock ${qtyFmt(itemStock(it))} ${esc(it.unit||"Nos")})</option>`).join("")}</select>
    <p class="muted" id="soAvail" style="margin:6px 0 0">${esc(stockOutAvailText(so.item_id||""))}</p></div>
   <div><label>Qty *</label><input id="soQty" type="number" step="any" min="0" value="${so.qty??""}" placeholder="Qty"></div>
   <div><label>Project Name *</label><input id="soProject" value="${esc(so.project||"")}" placeholder="Eth project-inu vendi aanu" list="soProjects">
@@ -4566,6 +5592,8 @@ async function saveStockOut(btn){if(!auRequireEdit())return;
  let itemId=$("soItem").value;let it=stockEntryById(itemId);
  const qty=num($("soQty").value),project=$("soProject").value.trim();
  if(!$("soDate").value)return msg("Date select cheyyu.");
+ if(guardPeriodLock($("soDate").value,
+   editStockOutId?(stockOuts.find(x=>x.id===editStockOutId)||{}).date:""))return;
  if(!it)return msg("Item select cheyyu.");
  if(qty<=0)return msg("Qty enter cheyyu (0-il kooduthal).");
  if(!project)return msg("Project name enter cheyyu — eth project-inu vendi aanennu ariyaan.");
@@ -4588,6 +5616,7 @@ async function saveStockOut(btn){if(!auRequireEdit())return;
 }
 async function deleteStockOut(id){if(!auRequireEdit())return;
  const so=stockOuts.find(x=>x.id===id);
+ if(so&&guardPeriodLock(so.date))return;
  if(!confirm("Delete this stock out? Stock will come back."))return;
  const{error}=await sb.from("erp_stock_out").delete().eq("id",id);
  if(error)return msg(error.message);
@@ -4957,8 +5986,10 @@ function vInventory(){
    rate=itemAvgRate(it,upto),assumed=purchaseAssumed(it,null,upto);
   return{it,open,pur,purVal,out,close,rate,assumed,val:r2(Math.max(close,0)*rate)}})
   .filter(r=>r.open||r.pur||r.purVal||r.out||r.close||r.val||num(r.it.opening_stock));
- const totVal=r2(rows.reduce((t,r)=>t+r.val,0));
- const totOpenVal=stockValue(prevStr);
+ const totItemVal=r2(rows.reduce((t,r)=>t+r.val,0));
+ const stockAdj=openingApplies(upto)?openingStockAdjustment():0;
+ const totVal=r2(totItemVal+stockAdj);
+ const totOpenVal=openingStockForPeriod(from,upto);
  /* project-wise stock out this month */
  const byProject={};
  stockOuts.filter(so=>inRepRange(so.date)).forEach(so=>{
@@ -4981,6 +6012,8 @@ function vInventory(){
    <td class="right">${money(r.rate)}</td>
    <td class="right"><b>${money(r.val)}</b></td></tr>`).join("")
    ||`<tr><td colspan="9" class="muted center" style="padding:26px">No stock yet. Purchase bills (master item select cheythathum free-text aayi type cheythathum) ivide stock aayi kaanum.</td></tr>`}
+  ${stockAdj?`<tr><td colspan="8"><b>Opening Stock Value adjustment</b> <span class="muted">(Settings opening stock value − computed stock at as-on date; itemised allaatha opening stock)</span></td>
+   <td class="right"><b>${money(stockAdj)}</b></td></tr>`:""}
   </tbody><tfoot><tr class="tot"><td colspan="8">Total Closing Stock Value — ${repLabel()}</td>
    <td class="right">${money(totVal)}</td></tr></tfoot></table></div>
   <p class="words"><span>Opening Stock Value:</span> <b>${money(totOpenVal)}</b> ·
@@ -5054,6 +6087,16 @@ function periodStats(from,to){
  invoices.forEach(inv=>{if(!inPer(inv.date))return;
   if(inv.type==="sales")s.salesTaxable+=num(inv.taxable);
   else s.purchTaxable+=num(inv.taxable)});
+ /* Credit notes reduce sales, debit notes reduce purchases. */
+ s.creditNotes=creditNoteSums(from,to,"credit");
+ s.debitNotes=creditNoteSums(from,to,"debit");
+ s.salesTaxable=r2(s.salesTaxable-s.creditNotes.taxable);
+ s.purchTaxable=r2(s.purchTaxable-s.debitNotes.taxable);
+ /* Posted staff salary (gross) is an indirect expense.
+    Salary/GST payment vouchers never hit P&L. */
+ s.salaryExpense=salaryExpenseIn(from,to);
+ if(s.salaryExpense){s.expenses=r2(s.expenses+s.salaryExpense);
+  s.expByCat["Staff Salary (Posted)"]=r2((s.expByCat["Staff Salary (Posted)"]||0)+s.salaryExpense)}
  vouchers.forEach(v=>{if(!inPer(v.date))return;
   if(v.type==="expense"){s.expenses+=num(v.amount);
    const c=v.category||"Miscellaneous";s.expByCat[c]=(s.expByCat[c]||0)+num(v.amount)}
@@ -5066,8 +6109,8 @@ function periodStats(from,to){
    if(l.account_type==="income")s.income+=r2(l.credit-l.debit)})});
  const prev=new Date(from+"T00:00:00");prev.setDate(prev.getDate()-1);
  const prevStr=prev.getFullYear()+"-"+String(prev.getMonth()+1).padStart(2,"0")+"-"+String(prev.getDate()).padStart(2,"0");
- s.openingStockValue=stockValue(prevStr);
- s.closingStockValue=stockValue(to);
+ s.openingStockValue=openingStockForPeriod(from,to);
+ s.closingStockValue=stockValueAdj(to);
  /* Direct expenses (labour/wages/freight/transport/direct) sit in the
     Trading section; everything else is Indirect. Net profit unchanged. */
  s.directExp=0;s.indirectExpByCat={};
@@ -5189,16 +6232,11 @@ function vBS(){
  const per=repRange(),upto=per.to,rp=receivablePayable(upto);
  const perText=tallyDate(per.from)+" to "+tallyDate(per.to);
  const asAt="as at "+tallyDate(upto);
- const cash=accountBalance("cash",upto),bank=accountBalance("bank",upto),stock=stockValue(upto);
- let gstOut=0,gstIn=0;
- invoices.forEach(inv=>{if(inv.date>upto)return;
-  const gst=num(inv.cgst)+num(inv.sgst)+num(inv.igst);
-  if(inv.type==="sales")gstOut+=gst;else gstIn+=gst});
- let gstJournal=0;
- journals.forEach(j=>{if(j.date>upto)return;
-  journalLines(j).forEach(l=>{if(l.account_type==="gst")gstJournal+=l.credit-l.debit})});
- const gstNet=r2(gstOut-gstIn+gstJournal);
+ const cash=accountBalance("cash",upto),bank=accountBalance("bank",upto),stock=stockValueAdj(upto);
+ const gstNet=gstNetAsOn(upto);
  const gstPayable=Math.max(0,gstNet),gstCredit=Math.max(0,-gstNet);
+ const salaryPayable=salaryPayableAsOn(upto);
+ const capital=capitalBalance(upto),loans=loansBalance(upto);
  /* Fixed Assets NBV by category, Tally names */
  const CAT_NAME={"Plant & Machinery":"Factory Machines",
   "Office Equipment":"Office Equipments","Vehicle":"Vehicles",
@@ -5212,16 +6250,19 @@ function vBS(){
  const faTotal=r2(Object.values(faByCat).reduce((t,v)=>t+v,0));
  const currentAssets=r2(stock+rp.rec+cash+bank+rp.suppAdv+gstCredit);
  const totalAssets=r2(faTotal+currentAssets);
- const currentLiab=r2(gstPayable+rp.pay+rp.custAdv);
+ const currentLiab=r2(gstPayable+rp.pay+rp.custAdv+salaryPayable);
  const plCurrent=periodStats(per.from,per.to).netProfit;
- /* Opening capital/loans are not entered separately, so the balancing
-    figure is shown exactly as Tally does: Difference in opening balances. */
- const difference=r2(totalAssets-currentLiab-plCurrent);
- const left=[{l:"Capital Account",b:1,drill:{tab:"ledgerDetail",kind:"capital"}},{l:"",cls:"gap"},
-  {l:"Loans (Liability)",b:1,drill:{tab:"ledgerDetail",kind:"loan"}},{l:"",cls:"gap"},
+ /* Opening capital/loans (Settings) + journal Capital/Loan lines
+    show on their own rows; whatever is still unexplained is the
+    Tally-style "Difference in opening balances" plug, which
+    shrinks as opening balances are entered. */
+ const difference=r2(totalAssets-currentLiab-capital-loans-plCurrent);
+ const left=[{l:"Capital Account",o:capital||null,b:1,drill:{tab:"ledgerDetail",kind:"capital"}},{l:"",cls:"gap"},
+  {l:"Loans (Liability)",o:loans||null,b:1,drill:{tab:"ledgerDetail",kind:"loan"}},{l:"",cls:"gap"},
   {l:"Current Liabilities",o:currentLiab,b:1,drill:{tab:"ledgerDetail",kind:"currentLiab"}},
   {l:"Duties & Taxes",i:gstPayable||null,ind:1,drill:{tab:"gst"}},
   {l:"Sundry Creditors",i:rp.pay,ind:1,drill:{tab:"recpay",filter:"supplier"}}];
+ if(salaryPayable)left.push({l:"Salary Payable",i:salaryPayable,ind:1,drill:{tab:"stTotalPayable"}});
  if(rp.custAdv)left.push({l:"Advance from Customers",i:rp.custAdv,ind:1,drill:{tab:"recpay",filter:"customer"}});
  left.push({l:"",cls:"gap"},{l:"Suspense A/c",b:1,drill:{tab:"ledgerDetail",kind:"suspense"}},{l:"",cls:"gap"},
   {l:"Profit & Loss A/c",o:plCurrent,b:1,drill:{tab:"pl"}},
@@ -5252,8 +6293,11 @@ function vBS(){
   "\nClosing Stock: "+money(stock)+
   "\nSundry Debtors: "+money(rp.rec)+
   "\nCash-in-Hand: "+money(cash)+"\nBank Accounts: "+money(bank)+
+  "\nCapital Account: "+money(capital)+
+  "\nLoans (Liability): "+money(loans)+
   "\nCurrent Liabilities: "+money(currentLiab)+
   "\nSundry Creditors: "+money(rp.pay)+
+  (salaryPayable?"\nSalary Payable: "+money(salaryPayable):"")+
   (gstPayable?"\nDuties & Taxes (GST Payable): "+money(gstPayable):"")+
   "\nProfit & Loss A/c (Current Period): "+money(plCurrent)+
   "\nDifference in opening balances: "+money(difference)+
@@ -5295,23 +6339,19 @@ function ledgerEntries(kind,upto,from){
 function bsComponents(){
  const per=repRange(),upto=per.to,rp=receivablePayable(upto);
  const cash=accountBalance("cash",upto),bank=accountBalance("bank",upto),
-  stock=stockValue(upto),fa=fixedAssetsSummary(upto).nbv;
- let gstOut=0,gstIn=0;
- invoices.forEach(inv=>{if(inv.date>upto)return;
-  const gst=num(inv.cgst)+num(inv.sgst)+num(inv.igst);
-  if(inv.type==="sales")gstOut+=gst;else gstIn+=gst});
- let gstJournal=0;
- journals.forEach(j=>{if(j.date>upto)return;
-  journalLines(j).forEach(l=>{if(l.account_type==="gst")gstJournal+=l.credit-l.debit})});
- const gstNet=r2(gstOut-gstIn+gstJournal);
+  stock=stockValueAdj(upto),fa=fixedAssetsSummary(upto).nbv;
+ const gstNet=gstNetAsOn(upto);
  const gstPayable=Math.max(0,gstNet),gstCredit=Math.max(0,-gstNet);
+ const salaryPayable=salaryPayableAsOn(upto);
+ const capital=capitalBalance(upto),loans=loansBalance(upto);
  const currentAssets=r2(stock+rp.rec+cash+bank+rp.suppAdv+gstCredit);
- const currentLiab=r2(gstPayable+rp.pay+rp.custAdv);
+ const currentLiab=r2(gstPayable+rp.pay+rp.custAdv+salaryPayable);
  const totalAssets=r2(fa+currentAssets);
  const plCurrent=periodStats(per.from,per.to).netProfit;
- return{per,upto,rp,cash,bank,stock,fa,gstPayable,gstCredit,currentAssets,
+ return{per,upto,rp,cash,bank,stock,fa,gstPayable,gstCredit,salaryPayable,
+  capital,loans,currentAssets,
   currentLiab,totalAssets,plCurrent,
-  difference:r2(totalAssets-currentLiab-plCurrent)}}
+  difference:r2(totalAssets-currentLiab-capital-loans-plCurrent)}}
 function vLedgerDetail(){
  const kind=ledgerDetailKind||"capital";
  const titles={capital:"Capital Account — Detail",
@@ -5341,28 +6381,36 @@ function vLedgerDetail(){
   else if(kind==="currentLiab"){
    shareTotal=c.currentLiab;
    inner=`<div class="scroll"><table><tbody>
-    ${drillTr("Duties & Taxes (GST Payable)",c.gstPayable,"drillTo('gst')","Output GST − Input GST")}
+    ${drillTr("Duties & Taxes (GST Payable)",c.gstPayable,"drillTo('gst')","Output GST − Credit Notes − ITC + Debit Notes − GST Paid")}
     ${drillTr("Sundry Creditors",c.rp.pay,"drillTo('recpay',{filter:'supplier'})","Suppliers payable")}
+    ${c.salaryPayable?drillTr("Salary Payable",c.salaryPayable,"drillTo('stTotalPayable')","Posted salary net payable − salary payments"):""}
     ${c.rp.custAdv?drillTr("Advance from Customers",c.rp.custAdv,"drillTo('recpay',{filter:'customer'})"):""}
     </tbody><tfoot><tr class="tot"><td>Current Liabilities</td>
     <td class="right">${money(c.currentLiab)}</td></tr></tfoot></table></div>`}
   else{
    shareTotal=c.difference;
-   inner=`<p class="words"><span>Note:</span> Opening capital / loans separate aayi enter cheythittilla,
-    athu kondu Balance Sheet balance aavan ulla figure aanu ithu (Tally-yilum ingane thanne).
-    Capital / loan journal entry aayi enter cheythaal Capital Account / Loans detail-il kaanam.</p>
+   inner=`<p class="words"><span>Note:</span> Menu → Settings-il Opening Capital / Loans /
+    Opening Stock Value enter cheythaal ee difference figure athra kurayum.
+    Bakki ulla figure aanu ithu (Tally-yilum ingane thanne) — opening cash/bank,
+    party opening balances thudangiyava capital-il ulppeduthiyittilla enkil difference nilkkum.</p>
     <div class="scroll"><table><tbody>
     ${drillTr("Fixed Assets (NBV)",c.fa,"drillTo('assets')")}
     ${drillTr("Current Assets",c.currentAssets,"drillTo('ledgerDetail',{kind:'currentAssets'})")}
     <tr><td><b>Total Assets</b></td><td class="right"><b>${money(c.totalAssets)}</b></td></tr>
     ${drillTr("Less: Current Liabilities",-c.currentLiab,"drillTo('ledgerDetail',{kind:'currentLiab'})")}
+    ${drillTr("Less: Capital Account",-c.capital,"drillTo('ledgerDetail',{kind:'capital'})")}
+    ${drillTr("Less: Loans (Liability)",-c.loans,"drillTo('ledgerDetail',{kind:'loan'})")}
     ${drillTr("Less: Profit & Loss A/c (Current Period)",-c.plCurrent,"drillTo('pl')")}
     </tbody><tfoot><tr class="tot"><td>Difference in opening balances</td>
     <td class="right">${money(c.difference)}</td></tr></tfoot></table></div>`}
  }else{
   const rows=ledgerEntries(kind,upto,repFromD);
-  let run=ledgerEntries(kind,addDaysStr(repFromD,-1))
-   .reduce((t,r)=>r2(t+r.credit-r.debit),0);
+  const settingsOpening=(kind==="capital"?num(settings.opening_capital)
+    :kind==="loan"?num(settings.opening_loans):0);
+  let run=r2((openingApplies(addDaysStr(repFromD,-1))||!openingAsOn()
+     ||openingAsOn()<=upto?settingsOpening:0)
+   +ledgerEntries(kind,addDaysStr(repFromD,-1))
+   .reduce((t,r)=>r2(t+r.credit-r.debit),0));
   const openingRun=run;
   const body=rows.map(r=>{run=r2(run+r.credit-r.debit);
    return`<tr><td style="white-space:nowrap">${fmtDate(r.date)}</td>
@@ -5387,8 +6435,8 @@ function vLedgerDetail(){
    <tfoot><tr class="tot"><td colspan="4">Balance — ${esc(title)}</td>
     <td class="right">${money(run)}</td></tr></tfoot></table></div>
    <p class="words"><span>Note:</span> ${how}
-   Balance Sheet-il Capital Account / Loans blank aanenkil opening capital/loan enter cheythittilla ennaanu artham —
-   balancing figure “Difference in opening balances”-il aanu.</p>`}
+   Opening Capital / Loans Menu → Settings-il enter cheyyam — appol Balance Sheet-il
+   Capital Account / Loans row-il varum, Difference figure athra kurayum.</p>`}
  return reportShell(title,repLabel()+" · as on "+fmtDate(upto),inner,
   title+" — "+repLabel()+" · as on "+fmtDate(upto)+"\nBalance: "+money(shareTotal));
 }
@@ -5410,6 +6458,12 @@ function vStatement(){
   if(directPaidAmount(inv))entries.push({date:inv.date,created:inv.created_at,
    desc:"Paid directly on "+inv.number+" ("+(inv.paid_account||"cash")+")",amt:-directPaidAmount(inv)});
  });
+ creditNotes.filter(cn=>cn.party_id===p.id).forEach(cn=>{
+  if((isCust&&cn.type!=="credit")||(!isCust&&cn.type!=="debit"))return;
+  entries.push({date:cn.date,created:cn.created_at,
+   desc:(isCust?"Credit Note ":"Debit Note ")+cn.number
+    +(cn.invoice_number?" (against "+cn.invoice_number+")":"")
+    +(cn.note?" · "+cn.note:""),amt:-num(cn.total)})});
  vouchers.filter(v=>v.party_id===p.id).forEach(v=>{
   if(isCust&&v.type==="receipt")entries.push({date:v.date,created:v.created_at,
    desc:"Receipt ("+v.account+")"+(allocSummaryText(v)?" "+allocSummaryText(v):"")+(v.note?" · "+v.note:""),amt:-num(v.amount)});
@@ -5436,7 +6490,7 @@ function vStatement(){
    <th class="right">${isCust?"Debit (Bill)":"Credit (Bill)"}</th>
    <th class="right">${isCust?"Credit (Paid)":"Debit (Paid)"}</th>
    <th class="right">Balance</th></tr></thead>
-  <tbody><tr><td style="white-space:nowrap">${fmtDate(from)}</td>
+  <tbody><tr><td style="white-space:nowrap">${fmtDate(repFromD)}</td>
    <td><b>Opening balance brought forward</b></td><td class="right">—</td><td class="right">—</td>
    <td class="right"><b>${money(Math.abs(bf))} ${bf>=0?(isCust?"Dr":"Cr"):(isCust?"Cr":"Dr")}</b></td></tr>
   ${rows||`<tr><td colspan="5" class="muted center" style="padding:26px">No entries in ${repLabel()}.</td></tr>`}
@@ -5535,14 +6589,58 @@ function gstData(from,to){
    addLine(String(li.hsn||(it&&it.hsn)||"").trim(),li.item_name||(it&&it.name)||"",
     (it&&it.unit)||"Nos",num(li.qty),amt,
     sumLines?amt/sumLines:(lines.length?1/lines.length:0));});});
+ /* Credit notes: negative outward supply. HSN summary is reduced
+    pro-rata using the linked invoice's item lines when available. */
+ const cnRows=creditNotesIn(from,to,"credit").map(cn=>{
+   const party=parties.find(x=>x.id===cn.party_id)||{};
+   const gstin=String(party.gstin||"").trim().toUpperCase();
+   return{inv:cn,party,date:cn.date||"",number:cn.number||"",
+    supplierNumber:cn.invoice_number||"",name:party.name||"—",gstin,
+    b2b:!!gstin,place:gstPlaceOfSupply(cn,party),rate:num(cn.gst_percent),
+    taxable:r2(num(cn.taxable)),cgst:r2(num(cn.cgst)),sgst:r2(num(cn.sgst)),
+    igst:r2(num(cn.igst)),total:r2(num(cn.total))}}).sort(byDate);
+ const dnRows=creditNotesIn(from,to,"debit").map(cn=>{
+   const party=parties.find(x=>x.id===cn.party_id)||{};
+   const gstin=String(party.gstin||"").trim().toUpperCase();
+   return{inv:cn,party,date:cn.date||"",number:cn.number||"",
+    supplierNumber:cn.invoice_number||"",name:party.name||"—",gstin,
+    b2b:!!gstin,place:gstPlaceOfSupply(cn,party),rate:num(cn.gst_percent),
+    taxable:r2(num(cn.taxable)),cgst:r2(num(cn.cgst)),sgst:r2(num(cn.sgst)),
+    igst:r2(num(cn.igst)),total:r2(num(cn.total))}}).sort(byDate);
+ cnRows.forEach(r=>{
+  const orig=r.inv.invoice_id?invById(r.inv.invoice_id):null;
+  const lines=orig?invItems.filter(li=>li.invoice_id===orig.id):[];
+  const lineTaxable=li=>li.amount!=null?num(li.amount)
+   :num(li.qty)*num(li.rate)*(1-Math.min(100,Math.max(0,num(li.discount_percent)))/100);
+  const sumLines=lines.reduce((t,li)=>t+lineTaxable(li),0);
+  if(!lines.length||!sumLines)return;
+  lines.forEach(li=>{
+   const it=items.find(x=>x.id===li.item_id);
+   const amt=r2(lineTaxable(li)),share=amt/sumLines;
+   const key=[String(li.hsn||(it&&it.hsn)||"").trim()||"—",r.rate,(it&&it.unit)||"Nos"].join("|");
+   const h=hsnMap.get(key);if(!h)return;
+   const cnTaxable=r2(r.taxable*share);
+   h.qty=r2(h.qty-num(li.qty)*(orig&&num(orig.taxable)?r.taxable/num(orig.taxable):0));
+   h.taxable=r2(h.taxable-cnTaxable);
+   h.cgst=r2(h.cgst-r.cgst*share);h.sgst=r2(h.sgst-r.sgst*share);
+   h.igst=r2(h.igst-r.igst*share);
+   h.total=r2(h.taxable+h.cgst+h.sgst+h.igst);});});
  const hsn=[...hsnMap.values()].sort((a,b)=>String(a.hsn).localeCompare(String(b.hsn))||a.rate-b.rate);
  const out=gstSumRows(sales),inp=gstSumRows(purchases);
+ const cnTot=gstSumRows(cnRows),dnTot=gstSumRows(dnRows);
+ const subTot=(a,b)=>({count:a.count-b.count,taxable:r2(a.taxable-b.taxable),
+  cgst:r2(a.cgst-b.cgst),sgst:r2(a.sgst-b.sgst),igst:r2(a.igst-b.igst),
+  total:r2(a.total-b.total),gst:r2(a.gst-b.gst)});
+ const outNet=subTot(out,cnTot),inpNet=subTot(inp,dnTot);
+ const gstPaid=gstPaidTotal(from,to);
  return{k,sales,purchases,b2b,b2c,nilRows,taxableRows,hsn,
+  creditNotes:cnRows,debitNotes:dnRows,cnTot,dnTot,outNet,inpNet,gstPaid,
   b2bTot:gstSumRows(b2b),b2cTot:gstSumRows(b2c),
   nilTot:gstSumRows(nilRows),taxableTot:gstSumRows(taxableRows),
   out,inp,
-  net:{cgst:r2(out.cgst-inp.cgst),sgst:r2(out.sgst-inp.sgst),
-   igst:r2(out.igst-inp.igst),total:r2(out.gst-inp.gst)},
+  net:{cgst:r2(outNet.cgst-inpNet.cgst),sgst:r2(outNet.sgst-inpNet.sgst),
+   igst:r2(outNet.igst-inpNet.igst),total:r2(outNet.gst-inpNet.gst)},
+  netAfterPaid:r2(outNet.gst-inpNet.gst-gstPaid),
   hsnTot:gstSumRows(hsn.map(h=>({taxable:h.taxable,cgst:h.cgst,sgst:h.sgst,
    igst:h.igst,total:h.total}))),
   purchNoGstin:purchases.filter(r=>!r.gstin).length};}
@@ -5602,28 +6700,41 @@ function gstExportExcel(){
   ["B2B (with GSTIN)",d.b2bTot.count,d.b2bTot.taxable,d.b2bTot.cgst,d.b2bTot.sgst,d.b2bTot.igst,d.b2bTot.total],
   ["B2C (without GSTIN)",d.b2cTot.count,d.b2cTot.taxable,d.b2cTot.cgst,d.b2cTot.sgst,d.b2cTot.igst,d.b2cTot.total],
   ["Total outward supplies",d.out.count,d.out.taxable,d.out.cgst,d.out.sgst,d.out.igst,d.out.total],
+  ["Less: Credit Notes",d.cnTot.count,-d.cnTot.taxable,-d.cnTot.cgst,-d.cnTot.sgst,-d.cnTot.igst,-d.cnTot.total],
+  ["Net outward supplies",d.outNet.count,d.outNet.taxable,d.outNet.cgst,d.outNet.sgst,d.outNet.igst,d.outNet.total],
   [],["B2B Invoices"],invHead,...d.b2b.map(invRow),totRow("B2B Total",d.b2bTot),
   [],["B2C Invoices"],invHead,...d.b2c.map(invRow),totRow("B2C Total",d.b2cTot),
   [],["All Sales Invoices"],invHead,...d.sales.map(invRow),totRow("Grand Total",d.out),
-  [],["Note: Verify with CA / GST portal before filing. B2B = customer GSTIN present in app."]
+  [],["Credit Notes"],invHead,...d.creditNotes.map(invRow),totRow("Credit Notes Total",d.cnTot),
+  [],["Note: Verify with CA / GST portal before filing. B2B = customer GSTIN present in app. Credit notes reduce outward supplies."]
  ],[14,18,28,18,24,10,16,14,14,14,16]);
  add("GSTR-3B",[
   ["DEPTO DESIGNS — GSTR-3B Summary",label],
   ["GSTIN",settings.gstin||""],["State",settings.state||""],[],
   ["Particulars","Taxable Value","CGST","SGST","IGST","Total Tax"],
-  ["3.1(a) Outward taxable supplies",d.taxableTot.taxable,d.out.cgst,d.out.sgst,d.out.igst,d.out.gst],
+  ["3.1(a) Outward taxable supplies (gross)",d.taxableTot.taxable,d.out.cgst,d.out.sgst,d.out.igst,d.out.gst],
+  ["Less: Credit Notes",-d.cnTot.taxable,-d.cnTot.cgst,-d.cnTot.sgst,-d.cnTot.igst,-d.cnTot.gst],
+  ["3.1(a) Outward taxable supplies (net of CN)",r2(d.taxableTot.taxable-d.cnTot.taxable),d.outNet.cgst,d.outNet.sgst,d.outNet.igst,d.outNet.gst],
   ["3.1(c) Nil-rated / exempt outward supplies",d.nilTot.taxable,0,0,0,0],
-  ["Total outward supplies",d.out.taxable,d.out.cgst,d.out.sgst,d.out.igst,d.out.gst],
+  ["Total outward supplies (net)",d.outNet.taxable,d.outNet.cgst,d.outNet.sgst,d.outNet.igst,d.outNet.gst],
   [],["Input Tax Credit (ITC) from purchases","Taxable Value","CGST","SGST","IGST","Total ITC"],
   ["Purchases (all)",d.inp.taxable,d.inp.cgst,d.inp.sgst,d.inp.igst,d.inp.gst],
+  ["Less: Debit Notes (ITC reversal)",-d.dnTot.taxable,-d.dnTot.cgst,-d.dnTot.sgst,-d.dnTot.igst,-d.dnTot.gst],
+  ["ITC net of Debit Notes",d.inpNet.taxable,d.inpNet.cgst,d.inpNet.sgst,d.inpNet.igst,d.inpNet.gst],
   [],["Net GST payable / (credit)","","CGST","SGST","IGST","Total"],
-  ["Output − ITC","",d.net.cgst,d.net.sgst,d.net.igst,d.net.total],
+  ["Output (net CN) − ITC (net DN)","",d.net.cgst,d.net.sgst,d.net.igst,d.net.total],
+  ["Less: GST Paid in period","","","","",-d.gstPaid],
+  ["Balance after GST payment","","","","",d.netAfterPaid],
   [],["Purchase bills (ITC detail)"],
   ["Date","Our Bill No","Supplier Invoice No","Supplier","Supplier GSTIN","Rate %","Taxable Value","CGST","SGST","IGST","Bill Total"],
   ...d.purchases.map(r=>[r.date,r.number,r.supplierNumber,r.name,r.gstin,r.rate,
    r.taxable,r.cgst,r.sgst,r.igst,r.total]),
   ["","Purchase Total","","","","",d.inp.taxable,d.inp.cgst,d.inp.sgst,d.inp.igst,d.inp.total],
-  [],["Note: ITC eligibility, reverse charge, credit notes and adjustments are not tracked separately — verify with CA before filing."],
+  [],["Debit Notes (ITC reversal)"],
+  ["Date","Debit Note No","Against Purchase No","Supplier","Supplier GSTIN","Rate %","Taxable Value","CGST","SGST","IGST","Total"],
+  ...d.debitNotes.map(r=>[r.date,r.number,r.supplierNumber,r.name,r.gstin,r.rate,
+   r.taxable,r.cgst,r.sgst,r.igst,r.total]),
+  [],["Note: ITC eligibility and reverse charge — verify with CA before filing. Credit/debit notes and GST payments are included above."],
   ...(d.purchNoGstin?[["Warning: "+d.purchNoGstin+" purchase bill(s) have no supplier GSTIN in the app — ITC may not be eligible."]]:[])
  ],[42,18,16,16,16,16]);
  add("HSN",[
@@ -5642,16 +6753,22 @@ function vGST(){
   ["B2B outward supplies ("+d.b2bTot.count+" invoices) — taxable",d.b2bTot.taxable],
   ["B2C outward supplies ("+d.b2cTot.count+" invoices) — taxable",d.b2cTot.taxable],
   ["Total outward taxable + nil/exempt",d.out.taxable,true],
-  ["Output CGST",d.out.cgst],["Output SGST",d.out.sgst],["Output IGST",d.out.igst],
-  ["Total Output GST",d.out.gst,true]];
+  ["Less: Credit Notes ("+d.cnTot.count+") — taxable",-d.cnTot.taxable],
+  ["Net outward taxable (after Credit Notes)",d.outNet.taxable,true],
+  ["Output CGST (net of CN)",d.outNet.cgst],["Output SGST (net of CN)",d.outNet.sgst],
+  ["Output IGST (net of CN)",d.outNet.igst],
+  ["Total Output GST (net of CN)",d.outNet.gst,true]];
  const threeBRows=[
   ["3.1(a) Outward taxable supplies — taxable value",d.taxableTot.taxable],
   ["3.1(c) Nil-rated / exempt outward supplies",d.nilTot.taxable],
-  ["Output GST (CGST "+money(d.out.cgst)+" · SGST "+money(d.out.sgst)+" · IGST "+money(d.out.igst)+")",d.out.gst,true],
+  ["Output GST net of Credit Notes (CGST "+money(d.outNet.cgst)+" · SGST "+money(d.outNet.sgst)+" · IGST "+money(d.outNet.igst)+")",d.outNet.gst,true],
   ["ITC — Purchase CGST",d.inp.cgst],["ITC — Purchase SGST",d.inp.sgst],
   ["ITC — Purchase IGST",d.inp.igst],
-  ["Total Input GST (ITC) — purchase taxable "+money(d.inp.taxable),d.inp.gst,true],
+  ["Less: Debit Notes ITC reversal ("+d.dnTot.count+")",-d.dnTot.gst],
+  ["Total Input GST (ITC, net of DN) — purchase taxable "+money(d.inpNet.taxable),d.inpNet.gst,true],
   ["Net GST Payable / (Credit)",d.net.total,true],
+  ["Less: GST Paid (GST Payment vouchers in period)",-d.gstPaid],
+  ["Balance GST Payable / (Credit) after payment",d.netAfterPaid,true],
   ["Net CGST / SGST / IGST",0]];
  const inner=`<div class="rowBtns noPrint" style="margin:0 0 14px">
    <button onclick="gstExportExcel()">⬇ Export Excel for CA (GSTR-1 · GSTR-3B · HSN)</button></div>
@@ -5664,6 +6781,12 @@ function vGST(){
   ${gstInvTable(d.b2b,"No B2B sales invoices in "+repLabel()+".")}
   <h4 class="gstH">GSTR-1 — B2C Invoices (No GSTIN)</h4>
   ${gstInvTable(d.b2c,"No B2C sales invoices in "+repLabel()+".")}
+  <h4 class="gstH">Credit Notes (outward reduction)</h4>
+  ${gstInvTable(d.creditNotes,"No credit notes in "+repLabel()+".")}
+  <h4 class="gstH">Debit Notes (ITC reversal)</h4>
+  ${gstInvTable(d.debitNotes,"No debit notes in "+repLabel()+".")}
+  <div class="rowBtns noPrint" style="margin:12px 0">
+   <button class="ghost" onclick="newVoucher('gst_payment')">+ Record GST Payment</button></div>
   <h4 class="gstH">GSTR-3B Summary</h4>
   ${reportTable(threeBRows.slice(0,-1))}
   <p class="words"><span>Net split:</span> CGST <b>${money(d.net.cgst)}</b> ·
@@ -5672,24 +6795,26 @@ function vGST(){
   ${d.purchNoGstin?`<p class="words"><span>Warning:</span> ${d.purchNoGstin} purchase bill(s)-il supplier GSTIN illa — ITC eligibility CA-yodu confirm cheyyu.</p>`:""}
   <h4 class="gstH">HSN Summary — Outward Supplies</h4>
   ${gstHsnTable(d.hsn)}
-  <p class="words"><span>Note:</span> Summary for filing reference — ITC eligibility, reverse charge, credit notes and adjustments separate aayi track cheyyunnilla. Please verify with your CA / GST portal before filing.</p>`;
+  <p class="words"><span>Note:</span> Summary for filing reference — Credit Notes outward supply-um Debit Notes ITC-yum kurakkum; GST Payment voucher Duties &amp; Taxes kurakkum (expense alla). ITC eligibility / reverse charge verify with your CA / GST portal before filing.</p>`;
  return reportShell("GST Report — GSTR-1 / GSTR-3B / HSN",repLabel(),inner,
   "GST Report — "+repLabel()+
   "\nB2B taxable: "+money(d.b2bTot.taxable)+" ("+d.b2bTot.count+" invoices)"+
   "\nB2C taxable: "+money(d.b2cTot.taxable)+" ("+d.b2cTot.count+" invoices)"+
-  "\nOutput GST: "+money(d.out.gst)+
-  "\nInput GST (ITC): "+money(d.inp.gst)+
-  "\nNet Payable: "+money(d.net.total));}
+  "\nOutput GST (net of CN): "+money(d.outNet.gst)+
+  "\nInput GST ITC (net of DN): "+money(d.inpNet.gst)+
+  "\nNet Payable: "+money(d.net.total)+
+  "\nGST Paid: "+money(d.gstPaid)+
+  "\nBalance after payment: "+money(d.netAfterPaid));}
 
 function vDayBook(){
  const rows=[...invoices.filter(i=>inRepRange(i.date)).map(i=>({date:i.date,created:i.created_at,
     desc:(i.type==="sales"?"Sales invoice ":"Purchase bill ")+i.number+" · "+partyName(i.party_id),
     amt:num(i.total),tag:i.type==="sales"?"Sales":"Purchase"})),
    ...vouchers.filter(v=>inRepRange(v.date)).map(v=>({date:v.date,created:v.created_at,
-    desc:v.type[0].toUpperCase()+v.type.slice(1)+(v.party_id?" · "+partyName(v.party_id):"")+
+    desc:voucherTypeLabel(v.type)+(v.party_id?" · "+partyName(v.party_id):"")+
      (v.category?" · "+v.category:"")+" ("+v.account+(v.type==="transfer"?" → "+v.transfer_to:"")+")"+
      (allocSummaryText(v)?" "+allocSummaryText(v):"")+
-     (v.note?" · "+v.note:""),amt:num(v.amount),tag:v.type[0].toUpperCase()+v.type.slice(1)})),
+     (v.note?" · "+v.note:""),amt:num(v.amount),tag:voucherTypeLabel(v.type)})),
    ...stockOuts.filter(so=>inRepRange(so.date)).map(so=>({date:so.date,created:so.created_at,
     desc:"Stock Out — "+(so.item_name||"Item")+" × "+qtyFmt(so.qty)
      +(so.project?" · Project: "+so.project:"")+(so.notes?" · "+so.notes:""),
@@ -5703,6 +6828,14 @@ function vDayBook(){
     desc:"Asset "+a.status+" — "+(a.name||"Asset")+" · Sale value "+money(a.sale_value)
      +" · "+(assetDisposalGainLoss(a)>=0?"Profit ":"Loss ")+money(Math.abs(assetDisposalGainLoss(a))),
     amt:num(a.sale_value),tag:"Asset Disposal"})),
+   ...creditNotes.filter(cn=>inRepRange(cn.date)).map(cn=>({date:cn.date,created:cn.created_at,
+    desc:(cn.type==="credit"?"Credit Note ":"Debit Note ")+cn.number+" · "+partyName(cn.party_id)
+     +(cn.invoice_number?" (against "+cn.invoice_number+")":"")+(cn.note?" · "+cn.note:""),
+    amt:num(cn.total),tag:cn.type==="credit"?"Credit Note":"Debit Note"})),
+   ...salaryPostings.filter(sp=>inRepRange(sp.date)).map(sp=>({date:sp.date,created:sp.created_at,
+    desc:"Salary Posting — "+sp.month+" · expense (gross) "+money(sp.gross_amount)
+     +" · net payable "+money(sp.net_payable),
+    amt:num(sp.gross_amount),tag:"Salary Posting"})),
    ...journals.filter(j=>inRepRange(j.date)).map(j=>({date:j.date,created:j.created_at,
     desc:"Journal — "+(j.narration||journalLines(j).map(l=>
       (l.debit?"Dr ":"Cr ")+(l.party_id?partyName(l.party_id):l.account_name||l.account_type)).join(", ")),
@@ -5747,6 +6880,26 @@ function vSettings(){
   <div><label>State</label><input id="sState" value="${esc(settings.state||"")}" placeholder="29-Karnataka"></div>
   <div><label>Opening Cash ₹</label><input id="sCash" type="number" step="any" value="${settings.opening_cash??0}"></div>
   <div><label>Opening Bank ₹</label><input id="sBank" type="number" step="any" value="${settings.opening_bank??0}"></div>
+ </div>
+ <h4>Opening Balances (Balance Sheet)</h4>
+ <p class="muted">Books thudangumbol ulla Capital / Loans / Stock value ivide enter cheyyu —
+ Balance Sheet-il Capital Account / Loans / Closing Stock aayi varum, “Difference in
+ opening balances” figure athra kurayum. Opening Stock Value itemised opening stock-inte
+ value aanenkil double count aavilla (computed stock-umayi adjust cheyyum); itemised
+ allaatha stock aanenkil value mathram koduthaal mathi.</p>
+ <div class="grid">
+  <div><label>Opening Capital ₹</label><input id="sOpenCapital" type="number" step="any" value="${settings.opening_capital??0}"></div>
+  <div><label>Opening Loans ₹</label><input id="sOpenLoans" type="number" step="any" value="${settings.opening_loans??0}"></div>
+  <div><label>Opening Stock Value ₹</label><input id="sOpenStock" type="number" step="any" value="${settings.opening_stock_value??0}"></div>
+  <div><label>Opening Balances As On Date</label><input id="sOpenAsOn" type="date" value="${esc(settings.opening_as_on||"")}"></div>
+ </div>
+ <h4>Period Lock</h4>
+ <p class="muted">Lock date vare (aa date ulppede) ulla invoice / voucher / journal / note
+ entries create, edit, delete cheyyan pattilla. Month close cheythathinu shesham lock cheyyu;
+ unlock cheyyan date clear cheythu Save cheyyu.</p>
+ <div class="grid">
+  <div><label>Period Lock Date (blank = no lock)</label>
+   <input id="sPeriodLock" type="date" value="${esc(settings.period_lock_date||"")}"></div>
  </div>
  <label>Address</label><textarea id="sAddress" rows="2">${esc(settings.address||"")}</textarea>
  <h4>Logo</h4>
@@ -5795,13 +6948,31 @@ function vSettings(){
   <div><label>Confirm New Password</label><input id="chgPass2" type="password" autocomplete="new-password" placeholder="Same password again"></div>
  </div>
  <div class="rowBtns"><button onclick="changeMainPassword()">Change Password</button></div></div>`:""}
+ <div class="card"><h3>Audit Log</h3>
+ ${auditLogError?`<p class="muted">⚠ Audit log setup aayittilla: Supabase → SQL Editor-il
+   <b>schema-sequences-lock-audit.sql</b> run cheythu refresh cheyyu. (${esc(auditLogError)})</p>`
+  :auditLog.length?`<div class="scroll"><table><thead><tr><th>Time</th><th>App User</th>
+   <th>Action</th><th>Entry</th><th>Details</th><th class="right">Amount</th></tr></thead>
+   <tbody>${auditLog.slice(0,200).map(a=>`<tr>
+    <td style="white-space:nowrap">${esc(new Date(a.created_at).toLocaleString("en-IN",{day:"2-digit",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"}))}</td>
+    <td>${esc(a.app_user||"—")}</td>
+    <td><b>${esc(a.action||"")}</b></td>
+    <td>${esc(a.entity||"")}${a.entity_number?" · "+esc(a.entity_number):""}</td>
+    <td>${esc(a.details||"")}</td>
+    <td class="right">${a.amount==null?"—":money(a.amount)}</td></tr>`).join("")}</tbody></table></div>
+   <p class="muted">Latest ${Math.min(200,auditLog.length)} entries (invoice / voucher / journal / note / salary create-edit-delete).</p>`
+  :`<p class="muted">Audit entries onnum illa — invoice / voucher / journal create-edit-delete cheyyumbol ivide varum.</p>`}
+ </div>
  <div class="card"><h3>How balances work</h3>
  <p class="muted" style="font-size:14px;line-height:1.7">
  <b>Customer balance</b> = opening (Dr + / Cr −) + sales invoices − paid on invoices (direct + allocated receipts) − unallocated receipts.<br>
  <b>Supplier balance</b> = opening (Cr + / Dr −) + purchase bills − paid on bills (direct + allocated payments) − unallocated payments.<br>
  <b>Cash / Bank</b> = opening + direct invoice paid (by Paid Via) + receipts + income − payments − expenses ± transfers.<br>
  <b>Stock</b> = opening stock + purchase qty − manual stock out qty. Sales is service — sales invoice stock kurakkilla, negative stock varilla. Purchase stock Balance Sheet closing stock-il nilkkum.<br>
- Payment / Receipt entry-il outstanding bills/invoices FIFO (oldest first) auto-adjust aavum; select cheytha bill/invoice-inte Paid, Balance, Status automatic update aavum, money oru thavana mathram count aavum.</p></div>`;
+ Payment / Receipt entry-il outstanding bills/invoices FIFO (oldest first) auto-adjust aavum; select cheytha bill/invoice-inte Paid, Balance, Status automatic update aavum, money oru thavana mathram count aavum.<br>
+ <b>Salary:</b> Staff → Salary / Total Payable → Post Salary (expense = gross, payable = net; advances already settled). Salary Payment cash/bank-um payable-um kurakkum, P&amp;L veendum kurayilla.<br>
+ <b>GST Payment</b> voucher Duties &amp; Taxes kurakkum, expense alla. <b>Credit Note</b> sales/GST/receivable-um <b>Debit Note</b> purchase/ITC/payable-um kurakkum.<br>
+ Delete cheytha document number (INV/PUR/QTN/SO/CN/DN) veendum use cheyyilla.</p></div>`;
 }
 async function saveSettings(btn){if(!auRequireEdit())return;
  const payload={user_id:user.id,company_name:$("sName").value.trim()||"DEPTO DESIGNS",
@@ -5817,20 +6988,38 @@ async function saveSettings(btn){if(!auRequireEdit())return;
   accent_color:$("sAccent").value,header_style:$("sHeaderStyle").value,
   show_logo:$("sShowLogo").checked,show_bank:$("sShowBank").checked,
   show_qr:$("sShowQr").checked,show_terms:$("sShowTerms").checked,
-  show_signature:$("sShowSig").checked,show_words:$("sShowWords").checked};
+  show_signature:$("sShowSig").checked,show_words:$("sShowWords").checked,
+  opening_capital:num($("sOpenCapital").value),
+  opening_loans:num($("sOpenLoans").value),
+  opening_stock_value:num($("sOpenStock").value),
+  opening_as_on:$("sOpenAsOn").value||null,
+  period_lock_date:$("sPeriodLock").value||null,
+  doc_sequences:(settings.doc_sequences&&typeof settings.doc_sequences==="object")
+   ?settings.doc_sequences:{}};
  btn.disabled=true;
  let res=await sb.from("erp_settings").upsert(payload,{onConflict:"user_id"});
- let dropped=false;
+ let dropped="",savedPayload=payload;
+ if(res.error&&isMissingColumnError(res.error)){
+  /* Tier 1: drop audit-fix columns, keep document settings. */
+  const{opening_capital:_oc,opening_loans:_ol,opening_stock_value:_os,
+   opening_as_on:_oa,period_lock_date:_pl,doc_sequences:_ds,...tier1}=payload;
+  res=await sb.from("erp_settings").upsert(tier1,{onConflict:"user_id"});
+  if(!res.error){dropped="audit";savedPayload=tier1}
+ }
  if(res.error&&isMissingColumnError(res.error)){
   const base={user_id:payload.user_id,company_name:payload.company_name,gstin:payload.gstin,
    phone:payload.phone,address:payload.address,opening_cash:payload.opening_cash,
    opening_bank:payload.opening_bank};
   res=await sb.from("erp_settings").upsert(base,{onConflict:"user_id"});
-  dropped=!res.error;
+  if(!res.error){dropped="doc";savedPayload=base}
  }
  if(res.error){btn.disabled=false;return msg(res.error.message)}
- settings={...settings,...payload};tmpLogoData=null;tmpQrData=null;applyBranding();
- msg(dropped?"Basic settings saved ✅ — puthiya settings (logo/bank/QR/terms/design) save aavan Supabase-il schema-doc-settings.sql run cheyyu."
+ settings={...settings,...savedPayload,
+  opening_as_on:"opening_as_on" in savedPayload?(savedPayload.opening_as_on||""):(settings.opening_as_on||""),
+  period_lock_date:"period_lock_date" in savedPayload?(savedPayload.period_lock_date||""):(settings.period_lock_date||"")};
+ tmpLogoData=null;tmpQrData=null;applyBranding();
+ msg(dropped==="audit"?"Settings saved ✅ — Opening Balances / Period Lock / number sequence save aavan Supabase-il schema-opening-balances.sql + schema-sequences-lock-audit.sql run cheyyu."
+   :dropped==="doc"?"Basic settings saved ✅ — puthiya settings (logo/bank/QR/terms/design) save aavan Supabase-il schema-doc-settings.sql run cheyyu."
    :"Settings saved ✅",1);
  render();
 }
@@ -5852,6 +7041,7 @@ const BK_TABLES=[["Parties","erp_parties"],["Items","erp_items"],
  ["Sales Invoices","erp_invoices","sales"],["Purchase Bills","erp_invoices","purchase"],
  ["Invoice Items","erp_invoice_items"],["Vouchers","erp_vouchers"],
  ["Journal","erp_journal_entries"],["Stock Out","erp_stock_out"],["Assets","erp_assets"],["Projects","erp_projects"],
+ ["Credit Debit Notes","erp_credit_notes"],["Salary Postings","erp_salary_postings"],["Audit Log","erp_audit_log"],
  ["Staff","staff"],["Attendance","attendance"],["Overtime","overtime"],
  ["Advances","advances"],["Salary Adjustments","adjustments"],["Payments","payments"],
  ["App Users","erp_app_users"]];
