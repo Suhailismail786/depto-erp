@@ -1229,7 +1229,7 @@ function render(){
    with ERP globals. Section Month/Year selector drives the staff month.
    ============================================================ */
 let stStaffData=[],stAttData={},stOtData={},stAdvances=[],stAdjData={},stPayData={};
-let stSettingsData={company_name:"DEPTO DESIGNS",working_days:26,hours_per_day:8,ot_multiplier:1.5};
+let stSettingsData={company_name:"DEPTO DESIGNS",working_days:30,hours_per_day:8,ot_multiplier:1.5};
 let stPayslipStaffId="",stStaffError="";
 function stMonthKey(){return curYear+"-"+String(curMonth+1).padStart(2,"0")}
 function stDaysInMonth(){return new Date(curYear,curMonth+1,0).getDate()}
@@ -1311,7 +1311,7 @@ function stCalc(s){let paid=0,present=0,leave=0,half=0,absent=0,wo=0,otHrs=0;
  for(let d=1;d<=stDaysInMonth();d++){const v=stAttVal(s,d);
   if(v==="P"){paid+=1;present++}else if(v==="H"){paid+=.5;half++}else if(v==="L"){paid+=1;leave++}else if(v==="A")absent++;else if(v==="WO")wo++;
   otHrs+=num(stOtData[s.id+"_"+d])}
- const wd=num(stSettingsData.working_days)||26,hpd=num(stSettingsData.hours_per_day)||8,mult=num(stSettingsData.ot_multiplier)||1.5;
+ const wd=30,hpd=num(stSettingsData.hours_per_day)||8,mult=num(stSettingsData.ot_multiplier)||1.5;
  const basic=num(s.basic_salary),earned=Math.min(basic,basic/wd*paid);
  const rate=s.manual_ot_rate?num(s.manual_ot_rate):basic/wd/hpd*mult,otAmt=rate*otHrs;
  const a=stAdjData[s.id]||{},bonus=num(a.bonus),ded=num(a.other_deduction);
@@ -1824,7 +1824,7 @@ function stShareText(kind){
   const lines=stStaffForMonth().map((st,i)=>{const c=stCalc(st);
    T.present+=c.present;T.half+=c.half;T.leave+=c.leave;T.absent+=c.absent;T.wo+=c.wo;T.paid+=c.paid;
    return `${i+1}. ${st.name}${st.designation?" ("+st.designation+")":""} — Present: ${c.present}, Half: ${c.half}, Leave: ${c.leave}, Absent: ${c.absent}, Weekly Off: ${c.wo}, Paid Days: ${c.paid}`});
-  const wd=num(stSettingsData.working_days)||26;
+  const wd=30;
   const avg=stStaffForMonth().length?Math.min(100,T.paid/(stStaffForMonth().length*wd)*100):0;
   const subject=`Monthly Attendance Report — ${mn} — ${co}`;
   const body=[co,`Monthly Attendance Report — ${mn}`,`Total Staff: ${stStaffForMonth().length}`,"",
@@ -1989,7 +1989,7 @@ function stVAttReport(){if(!stStaffData.length)return stNeedStaff();
   return `<tr><td class="staffCell"><b>${esc(s.name)}</b><br><span class="muted">${esc(s.designation||"—")}${s.department?" · "+esc(s.department):""}</span></td>
   ${cells}<td><b>${c.present}</b></td><td>${c.half}</td><td>${c.leave}</td>
   <td class="${c.absent?"A":""}"><b>${c.absent}</b></td><td>${c.wo}</td><td><b>${c.paid}</b></td></tr>`}).join("");
- const wd=num(stSettingsData.working_days)||26;
+ const wd=30;
  const avg=stStaffForMonth().length?Math.min(100,T.paid/(stStaffForMonth().length*wd)*100):0;
  return `<div class="card"><h3 style="margin-top:0">Monthly Attendance Report</h3>
  <p class="muted">Day-by-day attendance for ${mn} — all staff, with summary counts. Print / Export as PDF, or send the same PDF by Mail / WhatsApp.</p>
@@ -2227,7 +2227,7 @@ function stVSettings(){return `<div class="card"><h3 style="margin-top:0">Staff 
  </div>
  <button style="margin-top:16px" onclick="stSaveSettings()">Save Settings</button></div>`}
 async function stSaveSettings(){if(!auRequireEdit())return;stSettingsData={company_name:$("setCompany").value.trim()||"DEPTO DESIGNS",
- working_days:num($("setWD").value)||26,hours_per_day:num($("setHPD").value)||8,ot_multiplier:num($("setMult").value)||1.5};
+ working_days:num($("setWD").value)||30,hours_per_day:num($("setHPD").value)||8,ot_multiplier:num($("setMult").value)||1.5};
  const{error}=await sb.from("settings").upsert({user_id:user.id,...stSettingsData},{onConflict:"user_id"});
  if(error)return msg(error.message);msg("Settings saved.",1);render()}
 /* ---------- LOAD ---------- */
