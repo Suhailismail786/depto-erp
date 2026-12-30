@@ -712,7 +712,7 @@ body.viewerOnly #tabContent input:disabled,body.viewerOnly #tabContent select:di
 @media print{#intro{display:none!important}}
 </style></head><body>
 <div id="intro" role="presentation" aria-hidden="true"><div class="ring"></div><div class="logoWrap"><img src="logo-erp-white.png" alt="DEPTO ERP"><div class="shine"></div></div><div class="tagline">DEPTO DESIGNS</div><div class="sub2">Accounts &middot; Stock &middot; Staff</div><div class="bar"><i></i></div><div class="created">Created by Suhail Ismail</div><div class="foot">A product lasts for generations</div></div>
-<script>(function(){var el=document.getElementById("intro");if(!el)return;var seen=false;try{seen=sessionStorage.getItem("deptoIntroSeen")==="1";if(!seen)sessionStorage.setItem("deptoIntroSeen","1")}catch(e){}if(seen){el.remove();return}var reduce=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches;var done=false;function hide(){if(done)return;done=true;el.classList.add("hide");setTimeout(function(){el.remove()},650)}el.addEventListener("click",hide);setTimeout(hide,reduce?1200:5000);})();</script>
+<script>(function(){var el=document.getElementById("intro");if(!el)return;if(/[?&#]type=recovery/.test(location.href)||/[?&#]error=/.test(location.href)){el.remove();return}var seen=false;try{seen=sessionStorage.getItem("deptoIntroSeen")==="1";if(!seen)sessionStorage.setItem("deptoIntroSeen","1")}catch(e){}if(seen){el.remove();return}var reduce=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches;var done=false;function hide(){if(done)return;done=true;el.classList.add("hide");setTimeout(function(){el.remove()},650)}el.addEventListener("click",hide);setTimeout(hide,reduce?1200:5000);})();</script>
 
 <header><div style="display:flex;align-items:center;gap:16px;min-width:0">
 <button id="menuBtn" class="hidden" onclick="openMenu()" aria-label="Open menu" aria-expanded="false" aria-controls="drawer"><span class="bars"><i></i><i></i><i></i></span>Menu</button>
@@ -737,13 +737,35 @@ body.viewerOnly #tabContent input:disabled,body.viewerOnly #tabContent select:di
 <section id="authView" class="loginWrap">
 <div class="loginHero"><img class="brandLogo" src="logo-erp.png" alt="DEPTO ERP"></div>
 <div class="loginCard">
+<div id="authMain">
 <h2>Welcome to DEPTO ERP</h2>
 <p class="muted">Sign in to manage sales, purchases, cash, stock and reports. New here? Create a user with email + password, confirm your email from the link sent to you, then sign in.</p>
 <label>Email</label><input id="authEmail" type="email" autocomplete="email" placeholder="you@example.com">
-<label>Password</label><input id="authPass" type="password" autocomplete="current-password" placeholder="••••••••">
+<label>Password</label><input id="authPass" type="password" autocomplete="current-password" placeholder="••••••••"
+ onkeydown="if(event.key==='Enter')signIn()">
 <div class="authBtns">
 <button onclick="signIn()">Sign in</button>
 <button class="ghost" onclick="signUp()">Create user</button></div>
+<p style="text-align:center;margin:16px 0 0"><a href="#" onclick="showForgotPassword();return false" style="color:var(--green);font-weight:600">Forgot password?</a></p>
+</div>
+<div id="forgotPanel" class="hidden">
+<h2>Reset Password</h2>
+<p class="muted">Main login email enter cheyyu. Password reset link aa email-ilekku ayakkum.</p>
+<label>Email</label><input id="forgotEmail" type="email" autocomplete="email" placeholder="you@example.com"
+ onkeydown="if(event.key==='Enter')sendPasswordReset()">
+<div class="authBtns">
+<button id="forgotBtn" onclick="sendPasswordReset()">Send Reset Link</button>
+<button class="ghost" onclick="showAuthMain()">Back to Sign in</button></div>
+</div>
+<div id="recoveryPanel" class="hidden">
+<h2>Set New Password</h2>
+<p class="muted">Puthiya main login password set cheyyu. Minimum 8 characters.</p>
+<label>New Password</label><input id="recoveryPass" type="password" autocomplete="new-password" placeholder="Minimum 8 characters">
+<label>Confirm New Password</label><input id="recoveryPass2" type="password" autocomplete="new-password" placeholder="Same password again"
+ onkeydown="if(event.key==='Enter')setNewPassword()">
+<div class="authBtns">
+<button id="recoveryBtn" onclick="setNewPassword()">Set New Password</button></div>
+</div>
 </div></section>
 
 <section id="gateView" class="loginWrap hidden">
@@ -764,6 +786,9 @@ body.viewerOnly #tabContent input:disabled,body.viewerOnly #tabContent select:di
    data separate (see schema.sql). Never put a service-role key here. */
 const SUPABASE_URL="https://gcxjezhxonybsdwzbfws.supabase.co";
 const SUPABASE_KEY="sb_publishable_rB_HNIturZonRjg8RIuGDA_IXtJz0_n";
+const AUTH_HASH_PARAMS=new URLSearchParams((location.hash||"").replace(/^#/,""));
+let passwordRecovery=AUTH_HASH_PARAMS.get("type")==="recovery";
+const authLinkError=AUTH_HASH_PARAMS.get("error_description")||AUTH_HASH_PARAMS.get("error")||"";
 const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 const DEFAULT_TERMS=[
 "1. Metal: All metal parts are rust-proof Galvanized Iron (GI) coated with protective primer.",
@@ -860,12 +885,80 @@ async function signUp(){const{error}=await sb.auth.signUp({email:$("authEmail").
  if(error)return msg(error.message);msg("Account created. Please confirm your email from the link sent to you, then sign in.",1)}
 async function signIn(){const{error}=await sb.auth.signInWithPassword({email:$("authEmail").value.trim(),password:$("authPass").value});
  if(error)return msg(error.message)}
-async function signOut(){auClearSession();auCurrent=null;await sb.auth.signOut()}
-sb.auth.onAuthStateChange(async(_e,session)=>{user=session?.user||null;
+async function signOut(){auClearSession();auCurrent=null;passwordRecovery=false;await sb.auth.signOut()}
+function appRedirectUrl(){
+ /* Exact app URL (directory form) so it matches the Supabase Auth
+    redirect allowlist, e.g. https://suhailismail786.github.io/depto-erp/ */
+ let path=location.pathname.replace(/index\.html$/,"");
+ if(!path.endsWith("/"))path+="/";
+ return location.origin+path}
+function showAuthPanel(which){
+ $("authMain").classList.toggle("hidden",which!=="main");
+ $("forgotPanel").classList.toggle("hidden",which!=="forgot");
+ $("recoveryPanel").classList.toggle("hidden",which!=="recovery");
+ const f=which==="forgot"?$("forgotEmail"):which==="recovery"?$("recoveryPass"):$("authEmail");
+ if(f)f.focus()}
+function showAuthMain(){showAuthPanel("main")}
+function showForgotPassword(){
+ const e=$("authEmail").value.trim();if(e)$("forgotEmail").value=e;
+ showAuthPanel("forgot")}
+async function sendPasswordReset(){
+ const email=$("forgotEmail").value.trim();
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return msg("Correct email enter cheyyu.");
+ const btn=$("forgotBtn");btn.disabled=true;
+ const{error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:appRedirectUrl()});
+ btn.disabled=false;
+ if(error)return msg("Reset link ayakkan pattiyilla. Kurachu kazhinju veendum try cheyyu.");
+ /* Same message whether or not the account exists. */
+ msg("Aa email-inu account undenkil password reset link ayachittundu. Inbox check cheyyu, kittiyillenkil Spam / Junk folder-um nokku. Link click cheythu puthiya password set cheyyam.",1);
+ showAuthMain()}
+async function setNewPassword(){
+ const p1=$("recoveryPass").value,p2=$("recoveryPass2").value;
+ if(p1.length<8)return msg("Password minimum 8 characters venam.");
+ if(p1!==p2)return msg("Password-um confirm password-um same alla.");
+ const btn=$("recoveryBtn");btn.disabled=true;
+ const{data,error}=await sb.auth.updateUser({password:p1});
+ btn.disabled=false;
+ if(error)return msg(error.message);
+ passwordRecovery=false;
+ try{history.replaceState(null,"",location.pathname+location.search)}catch(e){}
+ $("recoveryPass").value="";$("recoveryPass2").value="";
+ user=(data&&data.user)||user;
+ msg("Password reset aayi ✅ Ini User ID vechu app open cheyyam.",1);
+ if(user){$("authView").classList.add("hidden");$("userBox").classList.remove("hidden");
+  $("userEmail").textContent=user.email;$("drawerEmail").textContent=user.email;
+  await loadAll();await auInit()}
+ else{showAuthPanel("main")}}
+async function changeMainPassword(){
+ if(!auIsSuper()&&!auBypass)return msg("Main login password Super Admin-inu mathram change cheyyam.");
+ const p1=$("chgPass").value,p2=$("chgPass2").value;
+ if(p1.length<8)return msg("Password minimum 8 characters venam.");
+ if(p1!==p2)return msg("Password-um confirm password-um same alla.");
+ const{error}=await sb.auth.updateUser({password:p1});
+ if(error)return msg(error.message);
+ $("chgPass").value="";$("chgPass2").value="";
+ msg("Main login password change aayi ✅",1)}
+function showRecoveryScreen(){
+ const intro=document.getElementById("intro");if(intro)intro.remove();
+ $("authView").classList.remove("hidden");
+ $("gateView").classList.add("hidden");$("appView").classList.add("hidden");
+ $("menuBtn").classList.add("hidden");$("sectionName").classList.add("hidden");closeMenu();
+ showAuthPanel("recovery")}
+sb.auth.onAuthStateChange(async(event,session)=>{
+ if(event==="PASSWORD_RECOVERY")passwordRecovery=true;
+ user=session?.user||null;
+ if(passwordRecovery){
+  /* Recovery session: set-new-password screen first; intro and the
+     User ID gate must not block it, and app data must not load yet. */
+  $("userBox").classList.toggle("hidden",!user);
+  if(user){$("userEmail").textContent=user.email;$("drawerEmail").textContent=user.email}
+  showRecoveryScreen();return}
  $("authView").classList.toggle("hidden",!!user);
  $("userBox").classList.toggle("hidden",!user);
  if(!user){auCurrent=null;$("appView").classList.add("hidden");$("gateView").classList.add("hidden");
-  $("menuBtn").classList.add("hidden");$("sectionName").classList.add("hidden");closeMenu()}
+  $("menuBtn").classList.add("hidden");$("sectionName").classList.add("hidden");closeMenu();
+  if(authLinkError){showAuthPanel("forgot");
+   msg("Reset link expired / invalid aanu. Email enter cheythu puthiya reset link ayakkam.")}}
  if(user){$("userEmail").textContent=user.email;$("drawerEmail").textContent=user.email;
   $("appView").classList.add("hidden");$("menuBtn").classList.add("hidden");$("sectionName").classList.add("hidden");
   await loadAll();await auInit()}});
@@ -5695,6 +5788,13 @@ function vSettings(){
   ${toggleHtml("sShowWords","Show Amount in Words","show_words")}
  </div>
  <div class="rowBtns"><button onclick="saveSettings(this)">💾 Save Settings</button></div></div>
+ ${auIsSuper()||auBypass?`<div class="card"><h3>Main Login Password</h3>
+ <p class="muted">Email login password change cheyyam (${esc(user?user.email:"")}). Minimum 8 characters. Ithu User ID password alla — main Email ID login password aanu.</p>
+ <div class="grid">
+  <div><label>New Password</label><input id="chgPass" type="password" autocomplete="new-password" placeholder="Minimum 8 characters"></div>
+  <div><label>Confirm New Password</label><input id="chgPass2" type="password" autocomplete="new-password" placeholder="Same password again"></div>
+ </div>
+ <div class="rowBtns"><button onclick="changeMainPassword()">Change Password</button></div></div>`:""}
  <div class="card"><h3>How balances work</h3>
  <p class="muted" style="font-size:14px;line-height:1.7">
  <b>Customer balance</b> = opening (Dr + / Cr −) + sales invoices − paid on invoices (direct + allocated receipts) − unallocated receipts.<br>
