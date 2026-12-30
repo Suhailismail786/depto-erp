@@ -128,6 +128,18 @@ input[type=range]{padding:0;accent-color:var(--green)}
 @media(max-width:640px){.modulePanel{padding:20px 12px 16px}.moduleGrid{grid-template-columns:repeat(4,1fr);gap:18px 4px}.moduleIcon{width:58px;height:58px;border-radius:15px}.moduleIcon svg{width:30px;height:30px}.moduleTile{font-size:12px}}
 @media(max-width:380px){.moduleGrid{grid-template-columns:repeat(3,1fr)}}
 @media print{.modulePanel{display:none!important}}
+/* Odoo-style top module bar: module name left + sub-items in one line */
+.topModuleBar{flex:1 0 100%;display:flex;align-items:center;gap:2px;overflow-x:auto;overflow-y:hidden;white-space:nowrap;padding:8px 2px 2px;margin-top:2px;border-top:1px solid var(--line);scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.topModuleBar::-webkit-scrollbar{display:none}
+.topModuleBar.hidden{display:none}
+.topModuleName{font-size:15px;font-weight:900;color:#04150b;letter-spacing:.02em;padding:6px 12px 6px 2px;flex:0 0 auto}
+.topModuleItem{background:transparent;border:0;color:var(--ink);font-size:14px;font-weight:550;padding:7px 11px;border-radius:9px;min-height:34px;flex:0 0 auto;box-shadow:none}
+.topModuleItem:hover{background:#eef3ec;color:var(--green)}
+.topModuleItem.active{background:var(--green);color:#fff;font-weight:750}
+.topModuleItem:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+@media(max-width:640px){.topModuleBar{padding-top:6px}.topModuleName{font-size:14px;padding-right:8px}.topModuleItem{font-size:13.5px;padding:7px 9px}}
+@media print{.topModuleBar{display:none!important}}
+
 .chart{display:flex;align-items:flex-end;gap:8px;height:190px;padding:10px 4px 0;border-bottom:2px solid var(--line)}
 .chart .col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-width:0}
 .chart .bars{display:flex;align-items:flex-end;gap:4px;height:100%;width:100%;justify-content:center}
@@ -736,7 +748,8 @@ body.viewerOnly #tabContent input:disabled,body.viewerOnly #tabContent select:di
 </div><div style="display:flex;align-items:center;gap:12px"><span id="sectionName" class="hidden">Dashboard</span>
 <div id="userBox" class="hidden"><span id="appUserBox"></span><span id="userEmail"></span>
 <button class="ghost small" id="lockBtn" onclick="auLock()">Lock / Switch User</button>
-<button class="ghost small" onclick="signOut()">Sign out</button></div></div></header>
+<button class="ghost small" onclick="signOut()">Sign out</button></div></div>
+<nav id="topModuleBar" class="topModuleBar hidden noPrint" aria-label="Module sections"></nav></header>
 
 <div id="menuOverlay" onclick="closeMenu()"></div>
 <aside id="drawer" aria-hidden="true" aria-label="Main menu">
@@ -982,7 +995,7 @@ sb.auth.onAuthStateChange(async(event,session)=>{
   showRecoveryScreen();return}
  $("authView").classList.toggle("hidden",!!user);
  $("userBox").classList.toggle("hidden",!user);
- if(!user){auCurrent=null;$("appView").classList.add("hidden");$("gateView").classList.add("hidden");
+ if(!user){auCurrent=null;$("appView").classList.add("hidden");$("gateView").classList.add("hidden");buildTopBar();
   $("menuBtn").classList.add("hidden");$("sectionName").classList.add("hidden");closeMenu();
   if(authLinkError){showAuthPanel("forgot");
    msg("Reset link expired / invalid aanu. Email enter cheythu puthiya reset link ayakkam.")}}
@@ -1005,6 +1018,56 @@ const TITLES={};MENU.forEach(([,its])=>its.forEach(([k,t])=>TITLES[k]=t));
 TITLES.invoiceView="Invoice";TITLES.voucherForm="Voucher";
 TITLES.quotationView="Quotation";TITLES.salesOrderView="Sales Order";TITLES.journalView="Journal Entry";TITLES.assetView="Asset Details";
 TITLES.ledgerDetail="Account Detail";
+/* Odoo-style top module bar: [module, [[tab,label],...]] shown in one
+   line at top-left under the header for the open module. Special keys
+   income/transfer/debitNotes are handled in topGo(). */
+const TOP_MODULES=[
+ ["Dashboard",[["dashboard","Dashboard"],["sales","Sales"],["purchase","Purchase"],["receipts","Money"],["assets","Assets"],["stStaff","Staff"],["pl","Reports"],["customers","Masters"],["settings","Settings"]]],
+ ["Sales",[["dashboard","Dashboard"],["quotations","Quotations"],["salesOrders","Sales Orders"],["sales","Sales Invoices"],["creditNotes","Credit Notes"],["workProgress","Work Progress"],["reminders","Payment Reminders"]]],
+ ["Purchase",[["dashboard","Dashboard"],["purchase","Purchase Bills"],["newPurchase","New Purchase"],["stockOut","Stock Out"],["debitNotes","Debit Notes"]]],
+ ["Money",[["dashboard","Dashboard"],["receipts","Receipts"],["payments","Payments"],["expenses","Expenses"],["income","Income"],["transfer","Transfer"],["journals","Journal"],["cashbook","Cash Book"],["bankbook","Bank Book"],["reminders","Payment Reminders"]]],
+ ["Masters",[["dashboard","Dashboard"],["customers","Customers"],["suppliers","Suppliers"],["items","Items / Stock"]]],
+ ["Assets",[["dashboard","Dashboard"],["assets","Fixed Assets"],["depreciation","Depreciation Report"]]],
+ ["Reports",[["dashboard","Dashboard"],["pl","Profit & Loss"],["bs","Balance Sheet"],["gst","GST Report"],["inventory","Inventory"],["projectProfit","Project Profit"],["statement","Party Statement"],["recpay","Receivable & Payable"],["depreciation","Depreciation"],["daybook","Day Book"]]],
+ ["Staff",[["dashboard","Dashboard"],["stStaff","Staff"],["stAttendance","Attendance"],["stOvertime","Overtime"],["stAdvances","Advances"],["stSalary","Salary"],["stTotalPayable","Total Payable"],["stPayslip","Payslip"],["stMonthlyReport","Monthly Report"],["stAttendanceReport","Attendance Report"],["stStaffList","Staff List"],["stImport","Bulk Import"],["stSettings","Staff Settings"]]],
+ ["Settings",[["dashboard","Dashboard"],["settings","Settings"],["users","User Management"],["backup","Backup & Export"]]]];
+/* view/form tabs -> which top-bar item/module they belong to */
+const TOP_ACTIVE={newSales:"sales",invoiceView:"sales",newQuotation:"quotations",quotationView:"quotations",
+ newSalesOrder:"salesOrders",salesOrderView:"salesOrders",newPurchase:"purchase",
+ journalView:"journals",assetView:"assets",ledgerDetail:"bs",voucherForm:"expenses"};
+function topModuleFor(t){
+ const a=TOP_ACTIVE[t]||t;
+ if(a==="dashboard")return TOP_MODULES[0];
+ /* creditNotes belongs to Sales (credit) or Purchase (debit) by form type */
+ if(a==="creditNotes")return TOP_MODULES[(cnForm&&cnForm.type==="debit")?2:1];
+ if(a==="depreciation"&&tab==="assets")return TOP_MODULES[5];
+ return TOP_MODULES.find(([g,its])=>g!=="Dashboard"&&its.some(([k])=>k===a))||TOP_MODULES[0]}
+function topItemTab(k){return k==="income"||k==="transfer"?"expenses":k==="debitNotes"?"creditNotes":k}
+function topGo(k){
+ if(k==="income"||k==="transfer"){
+  if(!auCanTab("expenses")){msg("Ee module ningalkku open cheyyan permission illa.");return}
+  navStack=[];closeMenu();newVoucher(k);return}
+ if(k==="debitNotes"){
+  if(!auCanTab("creditNotes")){msg("Ee module ningalkku open cheyyan permission illa.");return}
+  navStack=[];closeMenu();startCreditNote("debit");tab="creditNotes";render();window.scrollTo({top:0});return}
+ go(k)}
+function buildTopBar(){
+ const bar=$("topModuleBar");if(!bar)return;
+ const appOpen=!$("appView").classList.contains("hidden");
+ if(!appOpen||!auCurrent){bar.classList.add("hidden");bar.innerHTML="";return}
+ const [g,its]=topModuleFor(tab);
+ const active=TOP_ACTIVE[tab]||tab;
+ const vis=its.filter(([k])=>auCanTab(topItemTab(k)));
+ if(!vis.length){bar.classList.add("hidden");bar.innerHTML="";return}
+ bar.classList.remove("hidden");
+ bar.innerHTML=`<span class="topModuleName">${esc(g)}</span>`+vis.map(([k,label])=>{
+  const isActive=k===active||(k==="debitNotes"&&active==="creditNotes"&&cnForm&&cnForm.type==="debit")
+   ||(k==="creditNotes"&&active==="creditNotes"&&!(cnForm&&cnForm.type==="debit"))
+   ||((k==="income"||k==="transfer")&&tab==="expenses"&&voucherType===k);
+  return `<button class="topModuleItem${isActive?" active":""}" data-t="${k}" ${isActive?'aria-current="page"':""} onclick="topGo('${k}')">${esc(label)}</button>`}).join("");
+ const act=bar.querySelector(".topModuleItem.active");
+ if(act&&act.scrollIntoView)act.scrollIntoView({block:"nearest",inline:"nearest"});
+}
 (function init(){
  buildMenu();
  document.addEventListener("keydown",e=>{if(e.key==="Escape")closeMenu()});
@@ -1130,7 +1193,7 @@ function repPreset(name){const now=new Date(),y=now.getFullYear(),m=now.getMonth
  repRangeTouched=true;render()}
 function setAllMonths(v){curAllMonths=!!v;render()}
 function render(){
- buildMenu();
+ buildMenu();buildTopBar();
  document.querySelectorAll(".menuItem").forEach(b=>b.classList.toggle("active",b.dataset.t===tab));
  $("sectionTitle").textContent=TITLES[tab]||"DEPTO ERP";
  $("sectionName").textContent=TITLES[tab]||"DEPTO ERP";
@@ -7348,7 +7411,7 @@ function auShowApp(){
 function auShowGate(html){
  $("appView").classList.add("hidden");$("menuBtn").classList.add("hidden");
  $("sectionName").classList.add("hidden");closeMenu();
- $("gateCard").innerHTML=html;$("gateView").classList.remove("hidden");auUpdateHeader();
+ $("gateCard").innerHTML=html;$("gateView").classList.remove("hidden");buildTopBar();auUpdateHeader();
  const f=$("gateUserId")||$("setupUserId");if(f)f.focus();
 }
 function auGateHtml(){
