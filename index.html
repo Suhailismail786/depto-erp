@@ -757,6 +757,37 @@ body.viewerOnly #tabContent input:disabled,body.viewerOnly #tabContent select:di
 @media(max-width:640px){#intro .tagline{letter-spacing:.3em;font-size:11px}}
 @media(prefers-reduced-motion:reduce){#intro *{animation:none!important}#intro .bar i{width:100%}}
 @media print{#intro{display:none!important}}
+
+/* Jarvis assistant */
+#jarvisRoot{position:fixed;right:18px;bottom:18px;z-index:90;display:flex;flex-direction:column;align-items:flex-end;gap:12px}
+#jarvisFab{display:inline-flex;align-items:center;gap:9px;border-radius:999px;padding:10px 18px 10px 10px;font-weight:800;box-shadow:0 14px 34px rgba(4,21,11,.35);position:relative}
+.jarvisFabIcon{width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,var(--gold),#f3e2b3);color:var(--green);display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:900}
+.jarvisBadge{position:absolute;top:-6px;right:-4px;min-width:22px;height:22px;border-radius:999px;background:#d9534f;color:#fff;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 6px;border:2px solid #fff}
+.jarvisPanel{width:min(420px,calc(100vw - 24px));max-height:min(640px,calc(100dvh - 110px));background:#fff;border:1px solid var(--line);border-radius:20px;box-shadow:0 24px 60px rgba(4,21,11,.3);display:flex;flex-direction:column;overflow:hidden}
+.jarvisHead{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:16px 18px;background:linear-gradient(135deg,var(--green),var(--green3));color:#fff}
+.jarvisHead b{font-size:19px;display:block;line-height:1.1}.jarvisHead span{font-size:11.5px;opacity:.75;letter-spacing:.08em;text-transform:uppercase}
+.jarvisHeadBtns{display:flex;gap:6px}.jarvisHeadBtns button{background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.35)}
+.jarvisTabs{display:flex;gap:6px;padding:10px 12px 0}
+.jarvisTabs button{flex:1;background:#f1f4f0;color:var(--green);border:1px solid var(--line);padding:8px 6px;font-size:13px;border-radius:11px;min-height:38px}
+.jarvisTabs button.active{background:var(--green);color:#fff}
+.jarvisBody{overflow-y:auto;padding:14px;-webkit-overflow-scrolling:touch}
+.jarvisAlert{display:block;width:100%;text-align:left;background:#fbfcfb;color:var(--ink);border:1px solid var(--line);border-left:5px solid var(--gold);border-radius:14px;padding:13px 14px;margin-bottom:10px;font-weight:500}
+.jarvisAlert:hover{background:#f2f6f1}.jarvisAlert b{display:block;color:var(--green);margin:3px 0}
+.jarvisAlert span{display:block;font-size:13.5px;line-height:1.55}
+.jarvisAlert.sev3{border-left-color:#d9534f}.jarvisAlert.sev2{border-left-color:#e8a13a}.jarvisAlert.sev1{border-left-color:#128c7e}
+.jarvisSev{font-size:10.5px!important;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.jarvisOpenLink{color:var(--green3);font-weight:750;margin-top:5px}
+.jarvisEmpty,.jarvisBrief{background:#f7faf6;border:1px solid var(--line);border-radius:14px;padding:16px;line-height:1.75;font-size:14px}
+.jarvisChat{display:flex;flex-direction:column;gap:9px;margin-bottom:12px}
+.jarvisMsg{max-width:88%;padding:11px 13px;border-radius:15px;font-size:14px;line-height:1.6;white-space:normal;overflow-wrap:anywhere}
+.jarvisMsg.jarvis{background:#eef3ec;color:var(--ink);align-self:flex-start;border-bottom-left-radius:5px}
+.jarvisMsg.me{background:var(--green);color:#fff;align-self:flex-end;border-bottom-right-radius:5px}
+.jarvisChips{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0}
+.jarvisChips button{background:#fff;color:var(--green);border:1px solid #b9cbb6;border-radius:999px;padding:7px 12px;font-size:12.5px;min-height:34px}
+.jarvisInputRow{display:flex;gap:8px}.jarvisInputRow input{flex:1;min-width:0}
+.jarvisFoot{padding:10px 16px;border-top:1px solid var(--line);font-size:11.5px;color:var(--muted)}
+@media(max-width:640px){#jarvisRoot{right:12px;bottom:12px}.jarvisPanel{width:calc(100vw - 24px)}}
+@media print{#jarvisRoot{display:none!important}}
 </style></head><body>
 <div id="bootShell" role="presentation" aria-hidden="true"><img src="logo-erp-white.png" alt="DEPTO ERP"><div class="bt">DEPTO DESIGNS</div><div class="bb"><i></i></div></div>
 <div id="intro" role="presentation" aria-hidden="true"><div class="ring"></div><div class="logoWrap"><img src="logo-erp-white.png" alt="DEPTO ERP"><div class="shine"></div></div><div class="tagline">DEPTO DESIGNS</div><div class="sub2">Accounts &middot; Stock &middot; Staff</div><div class="bar"><i></i></div><div class="created">Created by Suhail Ismail</div><div class="foot">A product lasts for generations</div></div>
@@ -828,6 +859,7 @@ body.viewerOnly #tabContent input:disabled,body.viewerOnly #tabContent select:di
 <section id="tabContent"></section>
 </main>
 </div>
+<div id="jarvisRoot" class="hidden"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
@@ -1444,7 +1476,7 @@ function repPreset(name){const now=new Date(),y=now.getFullYear(),m=now.getMonth
  repRangeTouched=true;render()}
 function setAllMonths(v){curAllMonths=!!v;render()}
 function render(){
- buildMenu();buildTopBar();updateBackBtn();
+ buildMenu();buildTopBar();updateBackBtn();if(typeof jarvisRefresh==="function")jarvisRefresh(false);
  document.querySelectorAll(".menuItem").forEach(b=>b.classList.toggle("active",b.dataset.t===tab));
  $("sectionTitle").textContent=TITLES[tab]||"DEPTO ERP";
  $("sectionName").textContent=TITLES[tab]||"DEPTO ERP";
@@ -8312,7 +8344,7 @@ function auShowApp(){hideBoot();
  navResetForApp();
  render();saveSnapshot();
 }
-function auShowGate(html){hideBoot();
+function auShowGate(html){hideBoot();jarvisOpen=false;const jr=$("jarvisRoot");if(jr)jr.classList.add("hidden");
  $("appView").classList.add("hidden");$("menuBtn").classList.add("hidden");
  $("backBtn").classList.add("hidden");_histOwner="";navStack=[];_histDepth=0;
  $("sectionName").classList.add("hidden");closeMenu();
@@ -8541,6 +8573,339 @@ async function auDeleteUser(id){
  if(error)return msg(error.message);
  await auLoadUsers();if(auEditId===id)auEditId="";msg("User deleted.",1);render();
 }
+
+/* ============================================================
+   JARVIS — in-app assistant (no external AI / API keys).
+   Rule-based analysis of already-loaded ERP data, filtered by
+   the current User ID's permitted modules (auCan). Alerts,
+   morning briefing (yesterday entries + today reminders) and
+   Manglish/English Q&A. Voice input/speech use the browser's
+   built-in Web Speech APIs when available.
+   ============================================================ */
+let jarvisOpen=false,jarvisView="alerts",jarvisChat=[],jarvisSpeak=false,
+ jarvisAlertsCache=null,jarvisCacheAt=0,_jarvisRec=null;
+try{jarvisSpeak=localStorage.getItem("depto_jarvis_speak")==="1"}catch(e){}
+function jarvisAgeDays(dateStr){if(!dateStr)return 0;
+ const d=new Date(dateStr+"T00:00:00"),t=new Date(todayStr()+"T00:00:00");
+ return isNaN(d)?0:Math.max(0,Math.round((t-d)/86400000))}
+function jarvisYesterday(){return addDaysStr(todayStr(),-1)}
+function jarvisCanRec(){return auCan("sales")||auCan("reports")}
+function jarvisCanPay(){return auCan("purchase")||auCan("reports")}
+function jarvisTrialDiff(){
+ let td=0,tc=0;const to=todayStr();
+ ledgers.filter(l=>ledgerIsActive(l)||ledgerBalance(l,to)!==0).forEach(l=>{
+  const naturalDr=ledgerIsAssetType(l.account_type)||l.account_type==="Expenses"||l.account_type==="Direct Expenses";
+  const bal=l.system_key?r2(ledgerJournalNet(l,null,to,false)):ledgerBalance(l,to);
+  if(!bal)return;
+  if((bal>0)===naturalDr)td=r2(td+Math.abs(bal));else tc=r2(tc+Math.abs(bal))});
+ return r2(td-tc)}
+function jarvisYesterdayEntries(){
+ const y=jarvisYesterday(),out=[];
+ invoices.forEach(i=>{if(i.date!==y)return;
+  if(i.type==="sales"&&auCan("sales"))out.push({text:"Sales invoice "+(i.number||"")+" · "+partyName(i.party_id),amt:num(i.total),tab:"sales"});
+  if(i.type==="purchase"&&auCan("purchase"))out.push({text:"Purchase bill "+(i.number||"")+" · "+partyName(i.party_id),amt:num(i.total),tab:"purchase"})});
+ if(auCan("money"))vouchers.filter(v=>v.date===y).forEach(v=>out.push({
+  text:voucherTypeLabel(v.type)+(v.category?" · "+v.category:"")+(v.party_id?" · "+partyName(v.party_id):""),
+  amt:num(v.amount),tab:v.type==="receipt"?"receipts":v.type==="payment"?"payments":"expenses"}));
+ if(auCan("money"))journals.filter(j=>j.date===y).forEach(j=>out.push({
+  text:"Journal "+(j.number||"")+(j.narration?" · "+j.narration:""),
+  amt:journalLines(j).reduce((t,l)=>t+l.debit,0),tab:"journals"}));
+ if(auCan("stockOut"))stockOuts.filter(s=>s.date===y).forEach(s=>out.push({
+  text:"Stock Out · "+(s.item_name||"")+" × "+qtyFmt(s.qty)+(s.project?" · "+s.project:""),amt:0,tab:"stockOut"}));
+ if(auCan("quotations"))quotations.filter(q=>q.date===y).forEach(q=>out.push({
+  text:"Quotation "+(q.number||"")+" · "+partyName(q.party_id),amt:num(q.total),tab:"quotations"}));
+ if(auCan("salesOrders"))salesOrders.filter(o=>o.date===y).forEach(o=>out.push({
+  text:"Sales Order "+(o.number||"")+" · "+partyName(o.party_id),amt:num(o.total),tab:"salesOrders"}));
+ if(auCan("sales"))creditNotes.filter(c=>c.date===y).forEach(c=>out.push({
+  text:(c.type==="debit"?"Debit":"Credit")+" Note "+(c.number||"")+" · "+partyName(c.party_id),
+  amt:num(c.total),tab:"creditNotes"}));
+ return out}
+function jarvisAnalyze(){
+ const A=[],today=todayStr(),push=(sev,title,text,tab)=>A.push({sev,title,text,tab});
+ const rp=(jarvisCanRec()||jarvisCanPay())?receivablePayable():{rec:0,pay:0,custAdv:0,suppAdv:0};
+ if(auCan("money")){
+  const cash=accountBalance("cash"),bank=accountBalance("bank");
+  if(cash<0)push(3,"Cash balance negative aanu","Cash "+money(cash)+" — entries / opening cash check cheyyu.","cashbook");
+  if(bank<0)push(3,"Bank balance negative aanu","Bank "+money(bank)+" — entries / opening bank check cheyyu.","bankbook");
+  if(cash>=0&&bank>=0&&cash+bank<5000)push(1,"Cash + Bank kuravaanu","Aake "+money(cash+bank)+" mathram und.","cashbook");}
+ if(jarvisCanRec()){
+  const rows=invoices.filter(i=>i.type==="sales"&&invoiceBalanceDue(i)>0.004)
+   .map(i=>({i,bal:invoiceBalanceDue(i),age:jarvisAgeDays(i.date)}));
+  const od=rows.filter(r=>r.age>=30);
+  if(od.length)push(3,"Receivable overdue (30+ days)",
+   od.length+" invoice, "+money(od.reduce((t,r)=>t+r.bal,0))+" kittan und. Top: "+
+   od.sort((a,b)=>b.age-a.age).slice(0,3).map(r=>partyName(r.i.party_id)+" "+money(r.bal)+" ("+r.age+"d)").join(", "),
+   auCan("sales")?"reminders":"recpay");
+  else if(rp.rec>0)push(1,"Receivable pending",money(rp.rec)+" customers-il ninnu kittan und.",
+   auCan("sales")?"reminders":"recpay");}
+ if(jarvisCanPay()){
+  const rows=invoices.filter(i=>i.type==="purchase"&&invoiceBalanceDue(i)>0.004)
+   .map(i=>({i,bal:invoiceBalanceDue(i),age:jarvisAgeDays(i.date)}));
+  const od=rows.filter(r=>r.age>=30);
+  if(od.length)push(2,"Payable due (30+ days)",
+   od.length+" purchase bill, "+money(od.reduce((t,r)=>t+r.bal,0))+" kodukkan und. Top: "+
+   od.sort((a,b)=>b.age-a.age).slice(0,3).map(r=>partyName(r.i.party_id)+" "+money(r.bal)+" ("+r.age+"d)").join(", "),
+   auCan("purchase")?"purchase":"recpay");
+  else if(rp.pay>0)push(1,"Payable pending",money(rp.pay)+" suppliers-inu kodukkan und.",
+   auCan("purchase")?"purchase":"recpay");}
+ if(auCan("purchase")||auCan("stockOut")||auCan("masters")||auCan("reports")){
+  const low=stockEntries().map(it=>({it,stock:itemStock(it)})).filter(x=>x.stock<=2)
+   .sort((a,b)=>a.stock-b.stock);
+  const neg=low.filter(x=>x.stock<0);
+  if(neg.length)push(3,"Negative stock und",
+   neg.slice(0,5).map(x=>x.it.name+" "+qtyFmt(x.stock)).join(", ")+" — purchase / stock out check cheyyu.",
+   auCan("reports")?"inventory":"items");
+  else if(low.length)push(2,"Low stock",low.length+" item low aanu: "+
+   low.slice(0,5).map(x=>x.it.name+" ("+qtyFmt(x.stock)+")").join(", "),
+   auCan("reports")?"inventory":"items");}
+ if(auCan("quotations")){
+  const open=quotations.filter(q=>["Draft","Sent","Accepted"].includes(q.status));
+  const exp=open.filter(q=>q.valid_until&&q.valid_until<today);
+  const soon=open.filter(q=>q.valid_until&&q.valid_until>=today&&q.valid_until<=addDaysStr(today,3));
+  if(exp.length)push(2,"Quotation validity kazhinju",exp.length+" open quotation expired aanu — follow-up / revise cheyyu.","quotations");
+  else if(soon.length)push(1,"Quotation validity aduthu",soon.length+" quotation 3 days-inullil expire aavum.","quotations");
+  else if(open.length)push(1,"Pending quotations",open.length+" quotation open aanu ("+money(open.reduce((t,q)=>t+num(q.total),0))+").","quotations");}
+ if(auCan("salesOrders")){
+  const pend=salesOrders.filter(o=>o.status==="Pending"||o.status==="Partially Delivered");
+  const late=pend.filter(o=>o.delivery_date&&o.delivery_date<today);
+  const soon=pend.filter(o=>o.delivery_date&&o.delivery_date>=today&&o.delivery_date<=addDaysStr(today,3));
+  if(late.length)push(3,"Sales Order delivery overdue",late.length+" order delivery date kazhinju, balance "+money(late.reduce((t,o)=>t+num(o.total)-num(o.paid_amount),0))+".","salesOrders");
+  else if(soon.length)push(2,"Sales Order delivery aduthu",soon.length+" order 3 days-inullil delivery und.","salesOrders");
+  else if(pend.length)push(1,"Pending Sales Orders",pend.length+" order pending aanu.","salesOrders");}
+ if(auCan("sales")){
+  const ps=projectDashboardSummary();
+  if(ps.overdue.length)push(3,"Work Progress delay",ps.overdue.length+" project delivery overdue: "+
+   ps.overdue.slice(0,3).map(r=>r.name+" ("+fmtDate(r.delivery_date)+")").join(", "),"workProgress");
+  else if(ps.dueWeek.length)push(2,"Project delivery ee week",ps.dueWeek.length+" project ee week delivery und.","workProgress");
+  if(ps.followUps.length)push(1,"Project follow-up due",ps.followUps.length+" project follow-up innu / kazhinju.","workProgress");}
+ if(auCan("staff")&&!stStaffError){
+  const staff=stStaffForMonth();
+  const isCurMonth=curYear===new Date().getFullYear()&&curMonth===new Date().getMonth();
+  if(isCurMonth&&staff.length){
+   const upto=new Date().getDate();let missing=0;
+   staff.forEach(s=>{for(let d=1;d<=upto;d++){
+    const iso=stMonthKey()+"-"+String(d).padStart(2,"0");
+    if(stOutside(s,iso))continue;
+    if(!stIsSunday(d)&&!stSavedAtt(s,d))missing++}});
+   if(missing)push(2,"Attendance incomplete",missing+" attendance entry ee month innu vare blank aanu ("+staff.length+" staff).","stAttendance");}
+  const net=stMonthNetPayable();
+  const mk=stMonthKey(),posted=salaryPostingForMonth(mk);
+  const unpaid=posted?Math.max(0,r2(num(posted.net_payable)-salaryPaidForMonth(mk))):0;
+  if(posted&&unpaid>0)push(2,"Salary payable pending",monthLabelText()+" posted salary-il "+money(unpaid)+" kodukkan baaki und.","stTotalPayable");
+  else if(!posted&&net>0&&new Date().getDate()>=25&&isCurMonth)
+   push(1,"Salary post cheythittilla",monthLabelText()+" net payable "+money(net)+" — month end salary post cheyyan marakkanda.","stSalary");}
+ if(auCan("reports")||auCan("money")){
+  const gst=gstNetAsOn(today);
+  if(gst>0){
+   const day=new Date().getDate();
+   push(day>=15?2:1,"GST payable und","Net GST "+money(gst)+" adakkan und. Sadharana due date adutha month 20th aanu — GST report check cheyyu.",
+    auCan("reports")?"gst":"expenses");}
+  else if(gst<0)push(1,"GST credit und","Input credit "+money(-gst)+" und.",auCan("reports")?"gst":"expenses");}
+ if(auCan("reports")||auCan("masters")){
+  const diff=jarvisTrialDiff();
+  if(Math.abs(diff)>0.004)push(3,"Trial Balance difference und",
+   "Debit − Credit = "+money(diff)+". Opening balances balance aakkiyal theerum.",
+   auCan("reports")?"trialBalance":"ledgers");
+  const negLed=ledgers.filter(l=>!l.system_key&&ledgerBalance(l,today)<-0.004);
+  if(negLed.length)push(1,"Negative ledger balance",negLed.slice(0,5)
+   .map(l=>l.name+" "+money(ledgerBalance(l,today))).join(", "),
+   auCan("masters")?"ledgers":"trialBalance");}
+ const yest=jarvisYesterdayEntries();
+ if(yest.length)push(1,"Yesterday entries",yest.length+" entry innale undayirunnu — Morning Briefing-il details und.","dashboard");
+ return A.sort((a,b)=>b.sev-a.sev)}
+function jarvisAlerts(force){
+ if(!force&&jarvisAlertsCache&&Date.now()-jarvisCacheAt<15000)return jarvisAlertsCache;
+ try{jarvisAlertsCache=jarvisAnalyze()}catch(e){jarvisAlertsCache=[]}
+ jarvisCacheAt=Date.now();return jarvisAlertsCache}
+function jarvisBriefingLines(){
+ const lines=[],y=jarvisYesterday(),yest=jarvisYesterdayEntries();
+ lines.push("Good morning! Innu "+fmtDate(todayStr())+".");
+ if(auCan("money"))lines.push("Cash "+money(accountBalance("cash"))+" · Bank "+money(accountBalance("bank"))+".");
+ if(jarvisCanRec()||jarvisCanPay()){const rp=receivablePayable();
+  lines.push((jarvisCanRec()?"Receivable "+money(rp.rec):"")+(jarvisCanRec()&&jarvisCanPay()?" · ":"")+(jarvisCanPay()?"Payable "+money(rp.pay):"")+".")}
+ lines.push("Innale ("+fmtDate(y)+") "+yest.length+" entries:");
+ if(yest.length)yest.slice(0,15).forEach(e=>lines.push("• "+e.text+(e.amt?" — "+money(e.amt):"")));
+ else lines.push("• Entries onnum illa.");
+ if(yest.length>15)lines.push("• …pinne "+(yest.length-15)+" entries koodi.");
+ const alerts=jarvisAlerts().filter(a=>a.sev>=2);
+ lines.push("Innathe reminders ("+alerts.length+"):");
+ if(alerts.length)alerts.slice(0,10).forEach(a=>lines.push("• "+a.title+" — "+a.text));
+ else lines.push("• Urgent reminders onnum illa. 👍");
+ return lines}
+function jarvisAnswer(qRaw){
+ const q=String(qRaw||"").toLowerCase();
+ const deny=mod=>"Ee data kaanan "+mod+" module permission venam. Super Admin module ON cheythaal parayam.";
+ if(/help|sahayam|enthellam|what can/.test(q))
+  return "Ennod chodikkaam: balance, receivable, payable, stock, salary, sales ee month, profit, pending, GST, yesterday entries, morning briefing. Alerts tab-il preshnangalum und.";
+ if(/morning|briefing|ravile|update/.test(q))return jarvisBriefingLines().join("\n");
+ if(/yesterday|innale/.test(q)){const y=jarvisYesterdayEntries();
+  return y.length?"Innale "+y.length+" entries:\n"+y.slice(0,15).map(e=>"• "+e.text+(e.amt?" — "+money(e.amt):"")).join("\n")
+   :"Innale entries onnum kandilla."}
+ if(/cash|bank|balance/.test(q)){
+  if(!auCan("money"))return deny("Money");
+  const cash=accountBalance("cash"),bank=accountBalance("bank");
+  return "Cash balance "+money(cash)+", Bank balance "+money(bank)+". Aake "+money(cash+bank)+"."}
+ if(/receivable|kittan|collection|overdue/.test(q)){
+  if(!jarvisCanRec())return deny("Sales / Reports");
+  const rp=receivablePayable();
+  const od=invoices.filter(i=>i.type==="sales"&&invoiceBalanceDue(i)>0.004&&jarvisAgeDays(i.date)>=30);
+  return "Total receivable "+money(rp.rec)+". Athil 30+ days overdue "+od.length+" invoice, "+
+   money(od.reduce((t,i)=>t+invoiceBalanceDue(i),0))+"."}
+ if(/payable|kodukkan|supplier.*due/.test(q)){
+  if(!jarvisCanPay())return deny("Purchase / Reports");
+  const rp=receivablePayable();
+  const od=invoices.filter(i=>i.type==="purchase"&&invoiceBalanceDue(i)>0.004&&jarvisAgeDays(i.date)>=30);
+  return "Total payable "+money(rp.pay)+". Athil 30+ days pazhaya "+od.length+" bill, "+
+   money(od.reduce((t,i)=>t+invoiceBalanceDue(i),0))+"."}
+ if(/stock|inventory/.test(q)){
+  if(!(auCan("purchase")||auCan("stockOut")||auCan("masters")||auCan("reports")))return deny("Purchase / Masters / Reports");
+  const low=stockEntries().map(it=>({it,stock:itemStock(it)})).filter(x=>x.stock<=2).sort((a,b)=>a.stock-b.stock);
+  return "Stock value "+money(stockValue())+". Low stock "+low.length+" item"+
+   (low.length?": "+low.slice(0,8).map(x=>x.it.name+" ("+qtyFmt(x.stock)+")").join(", "):"")+"."}
+ if(/salary|attendance|staff/.test(q)){
+  if(!auCan("staff"))return deny("Staff");
+  if(stStaffError)return "Staff data load aayilla: "+stStaffError;
+  return monthLabelText()+" staff "+stStaffForMonth().length+", net salary payable "+money(stMonthNetPayable())+"."}
+ if(/profit|labham/.test(q)){
+  if(!auCan("reports"))return deny("Reports");
+  const st=monthStats(curYear,curMonth);
+  return monthLabelText()+" net profit "+money(st.netProfit)+" (sales ex-GST "+money(st.salesTaxable)+
+   ", material cost "+money(st.materialCost)+", expenses "+money(st.expenses)+")."}
+ if(/sales|vilpana/.test(q)){
+  if(!auCan("sales"))return deny("Sales");
+  const st=monthStats(curYear,curMonth);
+  const todaySales=invoices.filter(i=>i.type==="sales"&&i.date===todayStr()).reduce((t,i)=>t+num(i.total),0);
+  return "Innathe sales "+money(todaySales)+". "+monthLabelText()+" sales "+money(st.salesTotal)+" (incl. GST)."}
+ if(/purchase/.test(q)){
+  if(!auCan("purchase"))return deny("Purchase");
+  const st=monthStats(curYear,curMonth);
+  return monthLabelText()+" purchases "+money(st.purchTotal)+" (incl. GST)."}
+ if(/gst|tax/.test(q)){
+  if(!(auCan("reports")||auCan("money")))return deny("Reports / Money");
+  const gst=gstNetAsOn(todayStr());
+  return gst>0?"Net GST payable "+money(gst)+" und.":gst<0?"GST input credit "+money(-gst)+" und.":"GST net zero aanu."}
+ if(/pending|alert|preshnam|problem|reminder/.test(q)){
+  const a=jarvisAlerts(true).filter(x=>x.sev>=2);
+  return a.length?a.map(x=>"• "+x.title+" — "+x.text).join("\n"):"Urgent preshnangal onnum illa. 👍"}
+ if(/quotation/.test(q)){
+  if(!auCan("quotations"))return deny("Quotations");
+  const open=quotations.filter(x=>["Draft","Sent","Accepted"].includes(x.status));
+  return open.length+" quotation open aanu, aake "+money(open.reduce((t,x)=>t+num(x.total),0))+"."}
+ if(/order|delivery|project|work/.test(q)){
+  const parts=[];
+  if(auCan("salesOrders"))parts.push(salesOrders.filter(o=>o.status==="Pending"||o.status==="Partially Delivered").length+" sales order pending");
+  if(auCan("sales")){const ps=projectDashboardSummary();
+   parts.push(ps.active+" active project, "+ps.overdue.length+" overdue delivery")}
+  return parts.length?parts.join(". ")+".":deny("Sales / Sales Orders")}
+ if(/trial|ledger/.test(q)){
+  if(!(auCan("reports")||auCan("masters")))return deny("Reports / Masters");
+  const diff=jarvisTrialDiff();
+  return Math.abs(diff)>0.004?"Trial Balance difference "+money(diff)+" und — opening balances check cheyyu."
+   :"Trial Balance balanced aanu ✅"}
+ if(/hi|hello|hai|namaskaram/.test(q))
+  return "Hello! Njan Jarvis. Balance, receivable, stock, salary, profit — enthu venelum chodikk. 'help' ennu type cheythaal list kaanam.";
+ return "Athu manassilaayilla. 'help' ennu chodikk, allenkil balance / receivable / payable / stock / salary / sales / profit / pending ennu chodikk."}
+function jarvisSpeakText(t){
+ if(!jarvisSpeak||!("speechSynthesis" in window))return;
+ try{speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(String(t).replace(/[₹•✅👍]/g," ").slice(0,600));
+  u.lang="en-IN";speechSynthesis.speak(u)}catch(e){}}
+function jarvisToggleSpeak(){
+ jarvisSpeak=!jarvisSpeak;
+ try{localStorage.setItem("depto_jarvis_speak",jarvisSpeak?"1":"0")}catch(e){}
+ if(!jarvisSpeak&&"speechSynthesis" in window)speechSynthesis.cancel();
+ jarvisRenderPanel()}
+function jarvisAsk(text){
+ const q=String(text||"").trim();if(!q)return;
+ jarvisChat.push({who:"me",text:q});
+ const ans=jarvisAnswer(q);
+ jarvisChat.push({who:"jarvis",text:ans});
+ jarvisView="chat";jarvisRenderPanel();jarvisSpeakText(ans)}
+function jarvisAskFromInput(){const el=$("jarvisInput");if(!el)return;
+ const v=el.value;el.value="";jarvisAsk(v)}
+function jarvisVoice(){
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){jarvisChat.push({who:"jarvis",text:"Ee browser-il voice input illa. Type cheythu chodikk."});
+  jarvisView="chat";jarvisRenderPanel();return}
+ try{
+  _jarvisRec=new SR();_jarvisRec.lang="en-IN";_jarvisRec.interimResults=false;
+  _jarvisRec.onresult=e=>{const t=e.results[0][0].transcript;jarvisAsk(t)};
+  _jarvisRec.onerror=()=>{jarvisChat.push({who:"jarvis",text:"Voice kelkkan pattiyilla — veendum try cheyyu, allenkil type cheyyu."});
+   jarvisView="chat";jarvisRenderPanel()};
+  _jarvisRec.start();
+  const b=$("jarvisMicBtn");if(b)b.textContent="🎙️ Listening…";
+ }catch(e){}}
+function jarvisGo(tabName){
+ if(!auCanTab(tabName)){msg("Ee module ningalkku open cheyyan permission illa.");return}
+ jarvisOpen=false;jarvisRenderPanel();go(tabName)}
+function jarvisToggle(open){
+ jarvisOpen=open===undefined?!jarvisOpen:!!open;
+ if(jarvisOpen)jarvisAlerts(true);
+ jarvisRenderPanel();
+ if(jarvisOpen&&jarvisView==="chat"){const el=$("jarvisInput");if(el)el.focus()}}
+function jarvisSetView(v){jarvisView=v;if(v!=="chat")jarvisAlerts(true);jarvisRenderPanel()}
+function jarvisRefresh(force){
+ const root=$("jarvisRoot");if(!root)return;
+ const appOpen=!!auCurrent&&!$("appView").classList.contains("hidden");
+ root.classList.toggle("hidden",!appOpen);
+ if(!appOpen){jarvisOpen=false;return}
+ if(force)jarvisAlerts(true);
+ jarvisRenderPanel()}
+function jarvisRenderPanel(){
+ const root=$("jarvisRoot");if(!root)return;
+ const appOpen=!!auCurrent&&!$("appView").classList.contains("hidden");
+ root.classList.toggle("hidden",!appOpen);
+ if(!appOpen)return;
+ const alerts=jarvisAlerts();
+ const urgent=alerts.filter(a=>a.sev>=2).length;
+ const sevLabel=s=>s>=3?"Urgent":s===2?"Attention":"Info";
+ let body="";
+ if(jarvisView==="alerts"){
+  body=alerts.length?alerts.map(a=>`<button type="button" class="jarvisAlert sev${a.sev}" onclick="jarvisGo('${a.tab}')">
+    <span class="jarvisSev">${sevLabel(a.sev)}</span><b>${esc(a.title)}</b>
+    <span>${esc(a.text)}</span><span class="jarvisOpenLink">Open ›</span></button>`).join("")
+   :`<div class="jarvisEmpty">Preshnangal onnum kandilla. Ellam ok aanu. 👍</div>`;
+ }else if(jarvisView==="briefing"){
+  body=`<div class="jarvisBrief">${jarvisBriefingLines().map(l=>`<div>${esc(l)}</div>`).join("")}</div>
+   <div class="jarvisChips"><button onclick="jarvisSpeakText(jarvisBriefingLines().join('. '))">🔊 Read briefing</button></div>`;
+ }else{
+  const chips=["Balance ethra?","Receivable ethra?","Payable ethra?","Stock engane?",
+   "Salary ethra?","Sales ee month?","Profit ethra?","Pending enthellam?","Morning briefing","Help"]
+   .map(c=>`<button onclick="jarvisAsk('${c}')">${c}</button>`).join("");
+  body=`<div class="jarvisChat" id="jarvisChatBox">
+    ${jarvisChat.length?jarvisChat.map(m=>`<div class="jarvisMsg ${m.who}">${esc(m.text).replace(/\n/g,"<br>")}</div>`).join("")
+     :`<div class="jarvisMsg jarvis">Hello! Njan Jarvis. Entu chodikkaam — balance, receivable, stock, salary, profit, pending…</div>`}
+   </div><div class="jarvisChips">${chips}</div>
+   <div class="jarvisInputRow">
+    <input id="jarvisInput" placeholder="Jarvis-inod chodikk…" autocomplete="off"
+     onkeydown="if(event.key==='Enter')jarvisAskFromInput()">
+    <button id="jarvisMicBtn" class="ghost" onclick="jarvisVoice()" title="Voice input">🎙️</button>
+    <button onclick="jarvisAskFromInput()">Ask</button>
+   </div>`}
+ root.innerHTML=`
+  ${jarvisOpen?`<div class="jarvisPanel" role="dialog" aria-label="Jarvis assistant">
+   <div class="jarvisHead"><div><b>Jarvis</b><span>DEPTO ERP Assistant</span></div>
+    <div class="jarvisHeadBtns">
+     <button class="ghost small" onclick="jarvisToggleSpeak()" title="Speak replies">${jarvisSpeak?"🔊 On":"🔇 Off"}</button>
+     <button class="ghost small" onclick="jarvisAlerts(true);jarvisRenderPanel()" title="Refresh analysis">↻</button>
+     <button class="ghost small" onclick="jarvisToggle(false)" aria-label="Close Jarvis">✕</button>
+    </div></div>
+   <div class="jarvisTabs">
+    <button class="${jarvisView==="alerts"?"active":""}" onclick="jarvisSetView('alerts')">Alerts${urgent?" ("+urgent+")":""}</button>
+    <button class="${jarvisView==="briefing"?"active":""}" onclick="jarvisSetView('briefing')">Morning Briefing</button>
+    <button class="${jarvisView==="chat"?"active":""}" onclick="jarvisSetView('chat')">Ask Jarvis</button>
+   </div>
+   <div class="jarvisBody">${body}</div>
+   <div class="jarvisFoot">Ningalkku open cheytha modules-ile data mathram. External AI illa.</div>
+  </div>`:""}
+  <button type="button" id="jarvisFab" onclick="jarvisToggle()" aria-label="Open Jarvis assistant">
+   <span class="jarvisFabIcon">J</span><span>Jarvis</span>
+   ${urgent?`<span class="jarvisBadge">${urgent}</span>`:""}
+  </button>`;
+ const box=$("jarvisChatBox");if(box)box.scrollTop=box.scrollHeight}
+document.addEventListener("keydown",e=>{
+ if(e.key==="Escape"&&jarvisOpen){jarvisOpen=false;jarvisRenderPanel()}});
+
 
 trySnapshotBoot();
 </script>
