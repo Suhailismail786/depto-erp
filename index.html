@@ -47,6 +47,12 @@ label{font-size:12px;font-weight:650;letter-spacing:.07em;text-transform:upperca
 /* menu drawer */
 #menuBtn{display:inline-flex;align-items:center;gap:9px;border-radius:999px;padding:10px 18px 10px 15px;font-weight:650;flex:none}
 #menuBtn .bars{display:inline-flex;flex-direction:column;gap:4px}#menuBtn .bars i{display:block;width:17px;height:2px;border-radius:2px;background:#fff}
+/* Universal Back button (header, every section, every user) */
+#backBtn{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:10px 16px;font-weight:700;flex:none;max-width:280px}
+#backBtn .backDest{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;opacity:.85}
+#backBtn:disabled{opacity:.45;cursor:default}
+@media(max-width:640px){#backBtn{padding:10px 13px}#backBtn .backDest{display:none}}
+@media print{#backBtn{display:none!important}}
 #sectionName{font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--green);background:#eef3ec;border:1px solid #d8e2d5;border-radius:999px;padding:8px 15px;white-space:nowrap}
 .sectionBar{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:2px 2px 16px}
 .sectionBar h2{margin:0;font-size:23px;font-weight:750;letter-spacing:-.015em;color:var(--green)}
@@ -744,6 +750,7 @@ body.viewerOnly #tabContent input:disabled,body.viewerOnly #tabContent select:di
 <script>(function(){var el=document.getElementById("intro");if(!el)return;if(/[?&#]type=recovery/.test(location.href)||/[?&#]error=/.test(location.href)){el.remove();return}var seen=false;try{seen=sessionStorage.getItem("deptoIntroSeen")==="1";if(!seen)sessionStorage.setItem("deptoIntroSeen","1")}catch(e){}if(seen){el.remove();return}var reduce=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches;var done=false;function hide(){if(done)return;done=true;el.classList.add("hide");setTimeout(function(){el.remove()},650)}el.addEventListener("click",hide);window.__hideIntro=hide;setTimeout(hide,reduce?1200:5000);})();</script>
 
 <header><div style="display:flex;align-items:center;gap:16px;min-width:0">
+<button id="backBtn" class="ghost hidden noPrint" onclick="navBack()" aria-label="Back"><span aria-hidden="true">←</span> Back<span class="backDest" id="backDest"></span></button>
 <button id="menuBtn" class="hidden" onclick="openMenu()" aria-label="Open menu" aria-expanded="false" aria-controls="drawer"><span class="bars"><i></i><i></i><i></i></span>Menu</button>
 <div class="brand"><div class="logoCrop"><img class="brandLogo" src="logo-erp.png" alt="DEPTO ERP"></div><div><h1>Depto ERP</h1><div class="sub">DEPTO DESIGNS · Accounts</div></div></div>
 </div><div style="display:flex;align-items:center;gap:12px"><span id="sectionName" class="hidden">Dashboard</span>
@@ -905,7 +912,8 @@ const num=n=>{const v=parseFloat(n);return isNaN(v)?0:v};
 const r2=n=>Math.round((+n||0)*100)/100;
 const money=n=>(n<0?"−₹":"₹")+Math.abs(r2(n)).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
 const qtyFmt=n=>(+n||0).toLocaleString("en-IN",{maximumFractionDigits:3});
-function msg(t,ok){const m=$("msg");m.textContent=t;m.className="msg "+(ok?"ok":"err");window.scrollTo({top:0,behavior:"smooth"});if(ok)setTimeout(()=>m.className="msg",4000)}
+function msg(t,ok){if(ok&&/saved|created|updated|deleted|posted|imported|reset aayi|change aayi/i.test(t)){_formDirty=false;_dirtyTab=""}
+ const m=$("msg");m.textContent=t;m.className="msg "+(ok?"ok":"err");window.scrollTo({top:0,behavior:"smooth"});if(ok)setTimeout(()=>m.className="msg",4000)}
 function todayStr(){const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
 function fmtDate(s){if(!s)return"—";const d=new Date(s+"T00:00:00");return isNaN(d)?s:d.toLocaleDateString("en-IN",{day:"2-digit",month:"short",year:"numeric"})}
 const MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
@@ -1070,7 +1078,8 @@ async function changeMainPassword(){
 function showRecoveryScreen(){hideBoot();
  $("authView").classList.remove("hidden");
  $("gateView").classList.add("hidden");$("appView").classList.add("hidden");
- $("menuBtn").classList.add("hidden");$("sectionName").classList.add("hidden");closeMenu();
+ $("menuBtn").classList.add("hidden");$("backBtn").classList.add("hidden");
+ $("sectionName").classList.add("hidden");closeMenu();
  showAuthPanel("recovery")}
 let _bootedUserId=null,_lastBgRefresh=0;
 function bgRefresh(){
@@ -1110,7 +1119,9 @@ sb.auth.onAuthStateChange(async(event,session)=>{
  if(!user){auCurrent=null;_snapshotBoot=false;
   try{localStorage.removeItem(SNAP_KEY)}catch(e){}
   $("appView").classList.add("hidden");$("gateView").classList.add("hidden");buildTopBar();hideBoot();
-  $("menuBtn").classList.add("hidden");$("sectionName").classList.add("hidden");closeMenu();
+  $("menuBtn").classList.add("hidden");$("backBtn").classList.add("hidden");
+  _histOwner="";navStack=[];_histDepth=0;
+  $("sectionName").classList.add("hidden");closeMenu();
   if(authLinkError){showAuthPanel("forgot");
    msg("Reset link expired / invalid aanu. Email enter cheythu puthiya reset link ayakkam.")}}
  if(user){$("userEmail").textContent=user.email;$("drawerEmail").textContent=user.email;
@@ -1161,10 +1172,10 @@ function topItemTab(k){return k==="income"||k==="transfer"?"expenses":k==="debit
 function topGo(k){
  if(k==="income"||k==="transfer"){
   if(!auCanTab("expenses")){msg("Ee module ningalkku open cheyyan permission illa.");return}
-  navStack=[];closeMenu();newVoucher(k);return}
+  closeMenu();newVoucher(k);return}
  if(k==="debitNotes"){
   if(!auCanTab("creditNotes")){msg("Ee module ningalkku open cheyyan permission illa.");return}
-  navStack=[];closeMenu();startCreditNote("debit");tab="creditNotes";render();window.scrollTo({top:0});return}
+  navPush("creditNotes",true);closeMenu();startCreditNote("debit");tab="creditNotes";render();window.scrollTo({top:0});return}
  go(k)}
 function buildTopBar(){
  const bar=$("topModuleBar");if(!bar)return;
@@ -1194,7 +1205,8 @@ function closeMenu(){$("drawer").classList.remove("open");$("menuOverlay").class
  const b=$("menuBtn");if(b)b.setAttribute("aria-expanded","false")}
 function go(t){
  if(!auCanTab(t)){msg("Ee module ningalkku open cheyyan permission illa. Super Admin module ON cheythaal mathram open aavum.");return}
- navStack=[];recPayFilter="";expenseCatFilter="";listPeriod=null;assetCatFilter="";
+ if(t!==tab)navPush(t);
+ recPayFilter="";expenseCatFilter="";listPeriod=null;assetCatFilter="";
  if(t==="newSales")startInvoice("sales");
  else if(t==="newQuotation")startDoc("quotation");
  else if(t==="newSalesOrder")startDoc("order");
@@ -1205,22 +1217,147 @@ function go(t){
  else if(t==="expenses")voucherType="expense";
  tab=t;closeMenu();render();window.scrollTo({top:0,behavior:"smooth"})}
 
-/* ---------- DRILL-DOWN NAVIGATION (Balance Sheet / P&L -> detail) ----------
-   Clicking a Balance Sheet / P&L row opens its detail report and pushes
-   the current view (tab + month/year + filters + scroll) on navStack.
-   The detail screen shows "← Back to <report>" and returns exactly.
-   Module permissions are respected: no permission = message, no break. */
+/* ---------- NAVIGATION HISTORY + UNIVERSAL BACK ----------
+   Every section change (Menu, top module bar, dashboard tiles,
+   drill-down rows, View/Edit buttons) pushes a snapshot of the
+   section being left (tab + month/year + report range + filters
+   + form/view state + typed input values + scroll) on navStack.
+   The header Back button — visible on every section for Super
+   Admin, Owner and Custom users alike — pops it and returns
+   exactly there. With no history it goes to the Dashboard
+   (filtered to the user's opened modules). The browser/device
+   Back button is wired to the same stack via pushState/popstate
+   so it navigates inside the app instead of exiting/reloading;
+   auth, User ID gate and intro are never touched by it. */
+let _formDirty=false,_dirtyTab="",_histDepth=0,_histOwner="",_popExpected=false;
+function navLabel(t){return t==="bs"?"Balance Sheet":t==="pl"?"Profit & Loss A/c"
+ :(TITLES[t]||"Dashboard")}
+function captureFormValues(){
+ const vals={};
+ document.querySelectorAll("#tabContent input[id],#tabContent select[id],#tabContent textarea[id]")
+  .forEach(el=>{if(el.type==="file"||el.type==="password")return;
+   vals[el.id]=el.type==="checkbox"||el.type==="radio"?{c:el.checked}:{v:el.value}});
+ const search=document.querySelector("#tabContent input.search");
+ return{vals,search:search?search.value:""}}
+function restoreFormValues(cap){
+ if(!cap)return;
+ Object.entries(cap.vals||{}).forEach(([id,o])=>{const el=$(id);if(!el)return;
+  if("c" in o)el.checked=!!o.c;else el.value=o.v});
+ if(cap.search){const search=document.querySelector("#tabContent input.search");
+  if(search){search.value=cap.search;filterRows(search)}}}
 function navSnapshot(){return{tab,month:curMonth,year:curYear,repFrom,repTo,repRangeTouched,
  allMonths:curAllMonths,voucherType,recPayFilter,expenseCatFilter,
  listPeriod:listPeriod?{...listPeriod}:null,assetCatFilter,ledgerDetailKind,
- stmtPartyId,scrollY:window.scrollY||0}}
+ stmtPartyId,editPartyId,editItemId,editVoucherId,editStockOutId,editAssetId,
+ viewAssetId,editProjectId,projectForm,invForm,docForm,cnForm,journalForm,
+ projProfitProject,reminderAgeFilter,stockOutProjectFilter,projectStatusFilter,
+ stPayslipStaffId,dirty:_formDirty&&_dirtyTab===tab,formCap:captureFormValues(),
+ scrollY:window.scrollY||0}}
+function histPushState(){
+ if(!auCurrent||passwordRecovery)return;
+ try{_histDepth=navStack.length;
+  history.pushState({deptoNav:_histDepth},"",location.href)}catch(e){}}
+/* Push current section before leaving it for destTab. No-op when
+   staying on the same tab (in-section form/view switches keep
+   one history entry) or before a user is unlocked. */
+function navPush(destTab,force){
+ if(!auCurrent||!destTab||(destTab===tab&&!force))return;
+ navStack.push(navSnapshot());
+ if(navStack.length>60)navStack.splice(0,navStack.length-60);
+ _formDirty=false;_dirtyTab="";
+ histPushState()}
+function updateBackBtn(){
+ const b=$("backBtn");if(!b)return;
+ const appOpen=!$("appView").classList.contains("hidden");
+ if(!appOpen||!auCurrent){b.classList.add("hidden");return}
+ b.classList.remove("hidden");
+ const prev=navStack[navStack.length-1];
+ const dest=prev?navLabel(prev.tab):"Dashboard";
+ const atLanding=tab==="dashboard"&&!prev;
+ b.disabled=atLanding;
+ const d=$("backDest");if(d)d.textContent=atLanding?"":"to "+dest;
+ b.setAttribute("aria-label",atLanding?"Back (already on Dashboard)":"Back to "+dest);
+ b.title=atLanding?"Dashboard-il thanne aanu":"Back to "+dest}
+function confirmLeaveDirty(){
+ if(!_formDirty||_dirtyTab!==tab)return true;
+ return confirm("Save cheyyatha changes und. Back poyal aa changes nashtapedum. Ennaalum back pokano?")}
+async function navRestore(e){
+ const monthChanged=curMonth!==+e.month||curYear!==+e.year;
+ tab=e.tab;curMonth=+e.month;curYear=+e.year;
+ if(e.repFrom){repFrom=e.repFrom;repTo=e.repTo;repRangeTouched=!!e.repRangeTouched}
+ curAllMonths=!!e.allMonths;voucherType=e.voucherType||voucherType;
+ recPayFilter=e.recPayFilter||"";expenseCatFilter=e.expenseCatFilter||"";
+ listPeriod=e.listPeriod||null;assetCatFilter=e.assetCatFilter||"";
+ ledgerDetailKind=e.ledgerDetailKind||ledgerDetailKind;
+ stmtPartyId=e.stmtPartyId||"";editPartyId=e.editPartyId||"";
+ editItemId=e.editItemId||"";editVoucherId=e.editVoucherId||"";
+ editStockOutId=e.editStockOutId||"";editAssetId=e.editAssetId||"";
+ viewAssetId=e.viewAssetId||"";editProjectId=e.editProjectId||"";
+ projectForm=e.projectForm||null;invForm=e.invForm||null;
+ docForm=e.docForm||null;cnForm=e.cnForm||null;journalForm=e.journalForm||null;
+ projProfitProject=e.projProfitProject||"";reminderAgeFilter=e.reminderAgeFilter||"all";
+ stockOutProjectFilter=e.stockOutProjectFilter||"";
+ projectStatusFilter=e.projectStatusFilter||"all";
+ stPayslipStaffId=e.stPayslipStaffId||"";
+ closeMenu();if(monthChanged)await stLoadMonth(false);
+ render();restoreFormValues(e.formCap);
+ _formDirty=!!e.dirty;_dirtyTab=_formDirty?tab:"";
+ window.scrollTo(0,e.scrollY||0);updateBackBtn()}
+async function navBackInternal(){
+ if(!confirmLeaveDirty())return false;
+ _formDirty=false;_dirtyTab="";
+ const e=navStack.pop();
+ if(!e){
+  if(tab!=="dashboard"){tab="dashboard";closeMenu();render();window.scrollTo({top:0})}
+  updateBackBtn();return true}
+ await navRestore(e);return true}
+/* Header Back: go through browser history when our pushed
+   entries are on it, so device Back and header Back stay in
+   sync; otherwise restore directly. */
+function navBack(){
+ if(tab==="dashboard"&&!navStack.length)return;
+ if(_histDepth>0&&navStack.length){_popExpected=true;history.back();return}
+ navBackInternal()}
+window.addEventListener("popstate",async()=>{
+ if(passwordRecovery||!auCurrent||$("appView").classList.contains("hidden"))return;
+ _popExpected=false;
+ const ok=await navBackInternal();
+ _histDepth=navStack.length;
+ if(!ok){/* user cancelled (unsaved changes): re-arm this entry */
+  try{history.pushState({deptoNav:_histDepth},"",location.href)}catch(e){}}});
+/* Unsaved-change tracking: any real form input in the section.
+   Search/filter/month/range controls and staff fields that save
+   immediately on change do not count. A successful save message
+   clears it (see msg()). */
+document.addEventListener("input",markFormDirty,true);
+document.addEventListener("change",markFormDirty,true);
+function markFormDirty(e){
+ const el=e.target;
+ if(!el||!el.closest||!el.closest("#tabContent"))return;
+ if(el.classList&&el.classList.contains("search"))return;
+ if(["selMonth","selYear","allMonths","repFrom","repTo","sharePhotosToggle"].includes(el.id))return;
+ const oc=el.getAttribute&&el.getAttribute("onchange")||"";
+ if(/stUpdStaff|stChangeBasic|stSetAtt|stSetOT|stSetAdj|stSetPay|stPayslipStaffId|projectStatusFilter|stockOutProjectFilter|projProfitProject|stmtPartyId|filterRows/.test(oc))return;
+ _formDirty=true;_dirtyTab=tab}
+/* Reset/seed history when the app (re)opens for a user: fresh
+   unlock starts at Dashboard with empty history; a snapshot
+   reopen on a section seeds Dashboard underneath so Back works. */
+function navResetForApp(){
+ const owner=auCurrent?String(auCurrent.user_id).toLowerCase():"";
+ if(_histOwner===owner&&_histDepth===navStack.length){updateBackBtn();return}
+ _histOwner=owner;navStack=[];_formDirty=false;_dirtyTab="";
+ if(tab!=="dashboard")navStack.push({...navSnapshot(),tab:"dashboard",scrollY:0,dirty:false,formCap:null});
+ _histDepth=0;
+ try{history.replaceState({deptoNav:0},"",location.href)}catch(e){}
+ if(navStack.length)histPushState();
+ updateBackBtn()}
 function drillTo(target,opts){
  opts=opts||{};
  if(!auCanTab(target)){
   msg("Ee detail report open cheyyan ningalkku permission illa ("+(TITLES[target]||target)
    +" module OFF aanu). Super Admin module ON cheythaal mathram open aavum.");
   return}
- navStack.push(navSnapshot());
+ navPush(target);
  if(opts.kind)ledgerDetailKind=opts.kind;
  recPayFilter=opts.filter||"";
  expenseCatFilter=opts.cat||"";
@@ -1237,25 +1374,9 @@ function drillRow(el){
  drillTo(el.dataset.tab,{kind:el.dataset.kind||"",filter:el.dataset.filter||"",
   cat:el.dataset.cat||"",assetCat:el.dataset.assetcat||"",
   period:el.dataset.period||""})}
-async function navBack(){
- const e=navStack.pop();if(!e)return;
- const monthChanged=curMonth!==+e.month||curYear!==+e.year;
- tab=e.tab;curMonth=+e.month;curYear=+e.year;
- if(e.repFrom){repFrom=e.repFrom;repTo=e.repTo;repRangeTouched=!!e.repRangeTouched}
- curAllMonths=!!e.allMonths;voucherType=e.voucherType||voucherType;
- recPayFilter=e.recPayFilter||"";expenseCatFilter=e.expenseCatFilter||"";
- listPeriod=e.listPeriod||null;assetCatFilter=e.assetCatFilter||"";
- ledgerDetailKind=e.ledgerDetailKind||ledgerDetailKind;
- stmtPartyId=e.stmtPartyId||stmtPartyId;
- closeMenu();if(monthChanged)await stLoadMonth(false);
- render();window.scrollTo(0,e.scrollY||0)}
-function backBarHtml(){
- if(!navStack.length)return"";
- const prev=navStack[navStack.length-1];
- const label=prev.tab==="bs"?"Balance Sheet":prev.tab==="pl"?"Profit & Loss A/c"
-  :(TITLES[prev.tab]||"previous report");
- return `<div class="backBar noPrint"><button class="ghost" onclick="navBack()">← Back to ${esc(label)}</button>
-  <span class="backHint">${esc(REPORT_TABS.includes(tab)?repLabel():monthLabelText())} · detail report-il ninnu thirichu ${esc(label)}-ilekku pokam</span></div>`}
+/* In-content drill Back bar removed: the header Back button is
+   the one Back everywhere (its label names the destination). */
+function backBarHtml(){return""}
 function clearDrillFilters(){recPayFilter="";expenseCatFilter="";listPeriod=null;assetCatFilter="";render()}
 function filterChipHtml(label){
  return `<div class="filterChip noPrint"><span>${esc(label)}</span>
@@ -1308,7 +1429,7 @@ function repPreset(name){const now=new Date(),y=now.getFullYear(),m=now.getMonth
  repRangeTouched=true;render()}
 function setAllMonths(v){curAllMonths=!!v;render()}
 function render(){
- buildMenu();buildTopBar();
+ buildMenu();buildTopBar();updateBackBtn();
  document.querySelectorAll(".menuItem").forEach(b=>b.classList.toggle("active",b.dataset.t===tab));
  $("sectionTitle").textContent=TITLES[tab]||"DEPTO ERP";
  $("sectionName").textContent=TITLES[tab]||"DEPTO ERP";
@@ -3839,8 +3960,9 @@ function startInvoice(type,existing){
  }
 }
 function editInvoice(id){const inv=invById(id);if(!inv)return;
+ navPush(inv.type==="sales"?"newSales":"newPurchase");
  startInvoice(inv.type,inv);tab=inv.type==="sales"?"newSales":"newPurchase";render();window.scrollTo({top:0})}
-function viewInvoice(id){invForm={viewId:id};tab="invoiceView";render();window.scrollTo({top:0})}
+function viewInvoice(id){navPush("invoiceView");invForm={viewId:id};tab="invoiceView";render();window.scrollTo({top:0})}
 function statusPill(s){const c=s==="Paid"?"paid":s==="Partial"?"partial":"unpaid";
  return `<span class="pill ${c}">${esc(s||"Unpaid")}</span>`}
 function vInvoiceList(type){
@@ -4404,7 +4526,6 @@ function vInvoiceView(){
    ...(!isSales&&inv.supplier_invoice_number?["Supplier Invoice No: "+inv.supplier_invoice_number]:[]),
    "Total: "+money(inv.total),"Paid: "+money(inv.paid_amount),"Balance due: "+money(bal)].join("\n")};
  return `<div class="card noPrint"><div class="toolbar" style="margin:0">
-   <button class="ghost" onclick="go('${isSales?"sales":"purchase"}')">← Back</button>
    <button class="ghost" onclick="editInvoice('${inv.id}')">Edit</button>
    <button class="ghost" onclick="startCreditNoteFromInvoice('${inv.id}')">${isSales?"Create Credit Note":"Create Debit Note"}</button>
    <span>${statusPill(inv.status)}</span></div>
@@ -4503,8 +4624,8 @@ function startDoc(kind,existing){
  }
 }
 function editDoc(kind,id){const d=docById(kind,id);if(!d)return;
- startDoc(kind,d);tab=DOC_CFG[kind].newTab;render();window.scrollTo({top:0})}
-function viewDoc(kind,id){docForm={kind,viewId:id};tab=DOC_CFG[kind].viewTab;render();window.scrollTo({top:0})}
+ navPush(DOC_CFG[kind].newTab);startDoc(kind,d);tab=DOC_CFG[kind].newTab;render();window.scrollTo({top:0})}
+function viewDoc(kind,id){navPush(DOC_CFG[kind].viewTab);docForm={kind,viewId:id};tab=DOC_CFG[kind].viewTab;render();window.scrollTo({top:0})}
 function docTotals(){return docTotalsCalc(docForm.rows,docForm.gst_percent,docForm.gst_type)}
 function readDocForm(){
  if(!$("docNumber"))return;
@@ -4810,7 +4931,6 @@ function vDocView(kind){
    "Customer: "+(party.name||"—"),"Total: "+money(d.total),
    ...(isQ?[]:["Advance paid: "+money(d.paid_amount),"Balance: "+money(bal)])].join("\n")};
  return `<div class="card noPrint"><div class="toolbar" style="margin:0">
-   <button class="ghost" onclick="go('${cfg.listTab}')">← Back</button>
    <button class="ghost" onclick="editDoc('${kind}','${d.id}')">Edit</button>
    ${isQ?(linkedSO?`<button onclick="viewDoc('order','${linkedSO.id}')">View Sales Order ${esc(linkedSO.number)}</button>`
      :`<button onclick="convertQuotation('${d.id}',this)">Create Sales Order</button>`)
@@ -4894,13 +5014,13 @@ function startCreditNote(type,existing,fromInvoice){
 }
 function startCreditNoteFromInvoice(invId){
  const inv=invById(invId);if(!inv)return;
- startCreditNote(null,null,inv);tab="creditNotes";render();
+ navPush("creditNotes",true);startCreditNote(null,null,inv);tab="creditNotes";render();
  window.scrollTo({top:0})}
 function editCreditNote(id){
  const cn=creditNotes.find(x=>x.id===id);if(!cn)return;
- startCreditNote(cn.type,cn);tab="creditNotes";render();
+ navPush("creditNotes",true);startCreditNote(cn.type,cn);tab="creditNotes";render();
  window.scrollTo({top:0})}
-function viewCreditNote(id){cnForm={viewId:id};tab="creditNotes";render();
+function viewCreditNote(id){navPush("creditNotes",true);cnForm={viewId:id};tab="creditNotes";render();
  window.scrollTo({top:0})}
 function cnTotalsCalc(taxable,gstPercent,gstType){
  const tax=r2(Math.max(0,num(taxable)));
@@ -5101,7 +5221,6 @@ function vCreditNoteView(){
    "Taxable: "+money(cn.taxable),"GST: "+money(gst),
    "Total: "+money(cn.total)].join("\n")};
  return `<div class="card noPrint"><div class="toolbar" style="margin:0">
-   <button class="ghost" onclick="startCreditNote('${cn.type}');tab='creditNotes';render()">← Back</button>
    <button class="ghost" onclick="editCreditNote('${cn.id}')">Edit</button></div>
   ${shareBtnsHtml()}</div>
  <div ${printAreaAttrs()}>
@@ -5126,10 +5245,12 @@ function vCreditNoteView(){
 /* ---------- VOUCHERS ---------- */
 const EXP_CATS=["Rent","Salary","Transport","Fuel","Electricity","Internet / Phone","Office","Marketing","Repairs","Food","Materials","Miscellaneous"];
 const INC_CATS=["Other Income","Interest","Commission","Miscellaneous"];
-function newVoucher(type){voucherType=type;editVoucherId="";
+function newVoucher(type){navPush(type==="receipt"?"receipts":type==="payment"?"payments":"expenses",true);
+ voucherType=type;editVoucherId="";
  tab=type==="receipt"?"receipts":type==="payment"?"payments":"expenses";render();window.scrollTo({top:0});
  setTimeout(()=>{const el=$("vAmount");if(el)el.focus()},50)}
 function editVoucher(id){const v=vouchers.find(x=>x.id===id);if(!v)return;
+ navPush(v.type==="receipt"?"receipts":v.type==="payment"?"payments":"expenses",true);
  voucherType=v.type;editVoucherId=id;
  tab=v.type==="receipt"?"receipts":v.type==="payment"?"payments":"expenses";render();window.scrollTo({top:0})}
 
@@ -5516,7 +5637,7 @@ async function saveJournal(btn){if(!auRequireEdit())return;
  msg("Journal entry saved ✅",1);startJournal();await reload();
 }
 function editJournal(id){const j=journals.find(x=>x.id===id);if(!j)return;
- startJournal(j);tab="journals";render();window.scrollTo({top:0})}
+ navPush("journals");startJournal(j);tab="journals";render();window.scrollTo({top:0})}
 async function deleteJournal(id){if(!auRequireEdit())return;
  const oldJ=journals.find(x=>x.id===id);
  if(oldJ&&guardPeriodLock(oldJ.date))return;
@@ -5529,7 +5650,7 @@ async function deleteJournal(id){if(!auRequireEdit())return;
    +(oldJ&&oldJ.narration?" · "+oldJ.narration:""),oldJ?oldJ.total:null);
  msg("Deleted ✅",1);await reload();
 }
-function viewJournal(id){journalForm={viewId:id};tab="journalView";render();window.scrollTo({top:0})}
+function viewJournal(id){navPush("journalView");journalForm={viewId:id};tab="journalView";render();window.scrollTo({top:0})}
 function journalLineLabel(l){
  return l.party_id?partyName(l.party_id)
   :(l.account_name||(JOURNAL_ACCOUNTS.find(a=>a[0]===l.account_type)||[])[1]||"Other");
@@ -5583,7 +5704,6 @@ function vJournalView(){
   <tfoot><tr><td>Total</td><td class="right">${money(j.total)}</td>
   <td>Total</td><td class="right">${money(j.total)}</td></tr></tfoot></table></div>`;
  return `<div class="card noPrint"><div class="toolbar" style="margin:0">
-   <button class="ghost" onclick="go('journals')">← Back</button>
    <button class="ghost" onclick="editJournal('${j.id}')">Edit</button></div>
   ${shareBtnsHtml()}</div>
  <div ${printAreaAttrs()}>${docLogoHtml()}
@@ -6133,7 +6253,7 @@ async function deleteAsset(id){if(!auRequireEdit())return;
  if(editAssetId===id)editAssetId="";
  msg("Deleted ✅"+(a?" — "+a.name:""),1);await reload();
 }
-function viewAsset(id){viewAssetId=id;tab="assetView";render();window.scrollTo({top:0,behavior:"smooth"})}
+function viewAsset(id){navPush("assetView");viewAssetId=id;tab="assetView";render();window.scrollTo({top:0,behavior:"smooth"})}
 function assetScheduleRows(a){
  const start=assetPutUse(a);if(!start)return[];
  const rows=[];let prevAccum=0;
@@ -6188,7 +6308,7 @@ function vAssetView(){
   :"SLM — (Cost − Salvage) ÷ Useful Life per year, pro-rata by days from put-to-use date."}
   NBV never goes below salvage value.</p>`;
  return `<div class="rowBtns noPrint" style="margin-bottom:12px">
-  <button class="ghost" onclick="go('assets')">← Fixed Assets</button></div>`
+  </div>`
   +reportShell("Depreciation Schedule",a.name||"Asset",inner,
    "Depreciation Schedule — "+(a.name||"")+"\nCost: "+money(assetCost(a))
    +"\nNBV today: "+money(assetNBV(a,today)));
@@ -7675,10 +7795,12 @@ function auShowApp(){hideBoot();
  $("menuBtn").classList.remove("hidden");$("sectionName").classList.remove("hidden");
  auUpdateHeader();
  if(!auCanTab(tab))tab="dashboard"; /* filtered dashboard = landing for every user */
+ navResetForApp();
  render();saveSnapshot();
 }
 function auShowGate(html){hideBoot();
  $("appView").classList.add("hidden");$("menuBtn").classList.add("hidden");
+ $("backBtn").classList.add("hidden");_histOwner="";navStack=[];_histDepth=0;
  $("sectionName").classList.add("hidden");closeMenu();
  $("gateCard").innerHTML=html;$("gateView").classList.remove("hidden");buildTopBar();auUpdateHeader();
  const f=$("gateUserId")||$("setupUserId");if(f)f.focus();
