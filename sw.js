@@ -1,6 +1,6 @@
 /* DEPTO ERP service worker — static shell cache only.
    Supabase API/auth requests always go to the network (fresh data). */
-const CACHE = "depto-erp-v35";
+const CACHE = "depto-erp-v36";
 const SHELL = [
   "./",
   "./index.html",
@@ -72,5 +72,22 @@ self.addEventListener("fetch", (event) => {
       })
     );
   }
-  // Cross-origin (e.g. Supabase JS CDN): network only.
+  // CDN libraries (Supabase JS + lazy Excel/PDF libs): cache-first
+  // so reopening never waits on CDN network. Versioned URLs, safe.
+  if (["cdn.jsdelivr.net","cdnjs.cloudflare.com","cdn.sheetjs.com"].includes(url.hostname)) {
+    event.respondWith(
+      caches.match(event.request).then((cached) => {
+        const network = fetch(event.request)
+          .then((res) => {
+            if (res.ok || res.type === "opaque") {
+              const copy = res.clone();
+              caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+            }
+            return res;
+          })
+          .catch(() => cached);
+        return cached || network;
+      })
+    );
+  }
 });
