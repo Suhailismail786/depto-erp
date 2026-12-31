@@ -8587,7 +8587,9 @@ async function auDeleteUser(id){
    built-in Web Speech APIs when available.
    ============================================================ */
 let jarvisOpen=false,jarvisView="alerts",jarvisChat=[],jarvisSpeak=false,jarvisPending=null,jarvisBusy=false,
- jarvisAlertsCache=null,jarvisCacheAt=0,_jarvisRec=null;
+ jarvisAlertsCache=null,jarvisCacheAt=0,_jarvisRec=null,jarvisFlow=null,
+ jarvisContext={lastParty:"",lastLedger:"",lastStaff:"",lastTopic:"",lastAmount:0,lastDate:"",resumeCommand:""},
+ jarvisDismissedAlerts=new Set(),jarvisFlowOverrides=null;
 try{jarvisSpeak=localStorage.getItem("depto_jarvis_speak")==="1"}catch(e){}
 function jarvisAgeDays(dateStr){if(!dateStr)return 0;
  const d=new Date(dateStr+"T00:00:00"),t=new Date(todayStr()+"T00:00:00");
@@ -8625,7 +8627,7 @@ function jarvisYesterdayEntries(){
   amt:num(c.total),tab:"creditNotes"}));
  return out}
 function jarvisAnalyze(){
- const A=[],today=todayStr(),push=(sev,title,text,tab,sugg)=>A.push({sev,title,text,tab,sugg:sugg||""});
+ const A=[],today=todayStr(),push=(sev,title,text,tab,sugg,ask,opts)=>A.push({sev,title,text,tab,sugg:sugg||"",ask:ask||"",options:opts||[]});
  const rp=(jarvisCanRec()||jarvisCanPay())?receivablePayable():{rec:0,pay:0,custAdv:0,suppAdv:0};
  if(auCan("money")){
   const cash=accountBalance("cash"),bank=accountBalance("bank");
@@ -8639,7 +8641,8 @@ function jarvisAnalyze(){
   if(od.length)push(3,"Receivable overdue (30+ days)",
    od.length+" invoice, "+money(od.reduce((t,r)=>t+r.bal,0))+" kittan und. Top: "+
    od.sort((a,b)=>b.age-a.age).slice(0,3).map(r=>partyName(r.i.party_id)+" "+money(r.bal)+" ("+r.age+"d)").join(", "),
-   auCan("sales")?"reminders":"recpay");
+   auCan("sales")?"reminders":"recpay","Reminder ayakkamo?",
+   [{label:"Reminder screen open cheyyu",tab:"reminders"},{label:"Pinne nokkam",action:"dismiss"}]);
   else if(rp.rec>0)push(1,"Receivable pending",money(rp.rec)+" customers-il ninnu kittan und.",
    auCan("sales")?"reminders":"recpay");}
  if(jarvisCanPay()){
@@ -8649,7 +8652,8 @@ function jarvisAnalyze(){
   if(od.length)push(2,"Payable due (30+ days)",
    od.length+" purchase bill, "+money(od.reduce((t,r)=>t+r.bal,0))+" kodukkan und. Top: "+
    od.sort((a,b)=>b.age-a.age).slice(0,3).map(r=>partyName(r.i.party_id)+" "+money(r.bal)+" ("+r.age+"d)").join(", "),
-   auCan("purchase")?"purchase":"recpay");
+   auCan("purchase")?"purchase":"recpay","Aadyam ethu bill kodukkanam ennu nokkamo?",
+   [{label:"Payable priority parayu",cmd:"payable priority"},{label:"Pinne nokkam",action:"dismiss"}]);
   else if(rp.pay>0)push(1,"Payable pending",money(rp.pay)+" suppliers-inu kodukkan und.",
    auCan("purchase")?"purchase":"recpay");}
  if(auCan("purchase")||auCan("stockOut")||auCan("masters")||auCan("reports")){
@@ -8691,13 +8695,17 @@ function jarvisAnalyze(){
     const iso=stMonthKey()+"-"+String(d).padStart(2,"0");
     if(stOutside(s,iso))continue;
     if(!stIsSunday(d)&&!stSavedAtt(s,d))missing++}});
-   if(missing)push(2,"Attendance incomplete",missing+" attendance entry ee month innu vare blank aanu ("+staff.length+" staff).","stAttendance");}
+   if(missing)push(2,"Attendance incomplete",missing+" attendance entry ee month innu vare blank aanu ("+staff.length+" staff).","stAttendance",
+    "Jarvis-inod 'StaffName innu present' ennu paranjaalum mark cheyyam.","Attendance ippo mark cheyyamo?",
+    [{label:"Attendance screen open cheyyu",tab:"stAttendance"},{label:"Pinne nokkam",action:"dismiss"}]);}
   const net=stMonthNetPayable();
   const mk=stMonthKey(),posted=salaryPostingForMonth(mk);
   const unpaid=posted?Math.max(0,r2(num(posted.net_payable)-salaryPaidForMonth(mk))):0;
   if(posted&&unpaid>0)push(2,"Salary payable pending",monthLabelText()+" posted salary-il "+money(unpaid)+" kodukkan baaki und.","stTotalPayable");
   else if(!posted&&net>0&&new Date().getDate()>=25&&isCurMonth)
-   push(1,"Salary post cheythittilla",monthLabelText()+" net payable "+money(net)+" — month end salary post cheyyan marakkanda.","stSalary");}
+   push(1,"Salary post cheythittilla",monthLabelText()+" net payable "+money(net)+" — month end salary post cheyyan marakkanda.","stSalary",
+    "Attendance complete aanel salary post cheyyam.","Salary post cheyyamo?",
+    [{label:"Salary screen open cheyyu",tab:"stSalary"},{label:"Pinne nokkam",action:"dismiss"}]);}
  if(auCan("reports")||auCan("money")){
   const gst=gstNetAsOn(today);
   if(gst>0){
@@ -8720,7 +8728,8 @@ function jarvisAnalyze(){
   const dayN=new Date().getDate();
   if(auCan("reports")||auCan("money")){
    const gst=gstNetAsOn(today);
-   if(gst>0&&dayN>=15)push(2,"GST due aduthu","Net GST "+money(gst)+" — sadharana adutha month 20th aanu due. GSTR-3B check cheyyu.",auCan("reports")?"gst":"expenses","Jarvis-inod 'GST payment "+Math.round(gst)+" bank' ennu paranjaal voucher preview tharam.");
+   if(gst>0&&dayN>=15)push(2,"GST due aduthu","Net GST "+money(gst)+" — sadharana adutha month 20th aanu due. GSTR-3B check cheyyu.",auCan("reports")?"gst":"expenses","Jarvis-inod 'GST payment "+Math.round(gst)+" bank' ennu paranjaal voucher preview tharam.",
+    "GST payment voucher undakkamo?",[{label:"Voucher preview tharu",cmd:"GST payment "+Math.round(gst)+" bank"},{label:"Pinne nokkam",action:"dismiss"}]);
    const tdsL=ledgers.filter(l=>/tds.*payable|tds deducted/i.test(l.name));
    const tdsBal=tdsL.reduce((t,l)=>t+ledgerBalance(l,today),0);
    if(tdsBal>0.004)push(2,"TDS payable und","TDS ledger balance "+money(tdsBal)+" — sadharana adutha month 7th-inu munpu adakkanam.",auCan("masters")?"ledgers":"trialBalance","Challan adachittu journal: debit TDS Payable credit Bank.");
@@ -8743,6 +8752,15 @@ function jarvisAnalyze(){
    const badJ=journals.filter(j=>{const ls=journalLines(j);const td=ls.reduce((t,l)=>t+l.debit,0),tc=ls.reduce((t,l)=>t+l.credit,0);return Math.abs(td-tc)>0.004});
    if(badJ.length)push(3,"Unbalanced journal und",badJ.length+" journal-il Debit ≠ Credit — correct cheyyanam.","journals","");
   }
+  if(auCan("reports")||auCan("money")){
+   const gc=jarvisGstChecks();
+   const bad=gc.issues.filter(i=>i.sev>=2);
+   if(bad.length)push(2,"GST mismatch doubt und",bad.length+" GST issue ee month kandu: "+bad[0].text,
+    auCan("reports")?"gst":"expenses","'GST check' ennu Jarvis-inod chodichaal ella issues-um list cheyyam.",
+    "GST issues details nokkamo?",[{label:"GST check cheyyu",cmd:"GST check"},{label:"Pinne nokkam",action:"dismiss"}]);
+   if(gc.itcNoGstin>0)push(2,"ITC risk — supplier GSTIN illa",
+    "GSTIN illatha purchase-il ITC "+money(gc.itcNoGstin)+" und — GSTR-2B-il varilla.",
+    auCan("purchase")?"purchase":"gst","Supplier GSTIN update cheyyu, allenkil ITC reverse cheyyendi varum.");}
   if(auCan("reports")||auCan("masters")){
    const dels=auditLog.filter(a=>a.action==="delete");
    if(dels.length)push(1,"Audit trail review","Audit log-il "+dels.length+" delete entry und. Latest: "+(dels[0].details||dels[0].entity||"")+".","audit","");
@@ -8750,7 +8768,7 @@ function jarvisAnalyze(){
  }catch(e){}
  const yest=jarvisYesterdayEntries();
  if(yest.length)push(1,"Yesterday entries",yest.length+" entry innale undayirunnu — Morning Briefing-il details und.","dashboard");
- return A.sort((a,b)=>b.sev-a.sev)}
+ return A.filter(a=>!jarvisDismissedAlerts.has(a.title+"|"+a.text)).sort((a,b)=>b.sev-a.sev)}
 function jarvisAlerts(force){
  if(!force&&jarvisAlertsCache&&Date.now()-jarvisCacheAt<15000)return jarvisAlertsCache;
  try{jarvisAlertsCache=jarvisAnalyze()}catch(e){jarvisAlertsCache=[]}
@@ -8770,15 +8788,191 @@ function jarvisBriefingLines(){
  if(alerts.length)alerts.slice(0,10).forEach(a=>lines.push("• "+a.title+" — "+a.text));
  else lines.push("• Urgent reminders onnum illa. 👍");
  return lines}
+
+/* ===== Jarvis CA / CMA / ACCA knowledge base (local, no API) =====
+   General education only — not professional advice. Tax/company
+   law changes often; answers carry a disclaimer to verify the
+   current law / consult a CA before filing or deciding. */
+const JARVIS_DISCLAIMER="\n\n⚠️ Ith general knowledge mathram aanu, professional advice alla. Filing / decision munpu current law verify cheyyu, CA-yodu confirm cheyyu.";
+const JARVIS_KB=[
+[/\bcgst\b.*\bsgst\b|\bsgst\b.*\bcgst\b|cgst sgst igst|igst.*difference|difference.*igst|place of supply|pos enthu/,
+ "CGST + SGST: supplier-um place of supply-um same state aanel (intra-state) — GST randayi CGST (Centre) + SGST (State) aayi split aavum. IGST: vere state-ilekku supply (inter-state), import, SEZ pole ullappol full tax IGST aayi. UTGST union territory-kalkku SGST-inu pakaram.\nPlace of Supply (POS) aanu ethu tax ennu decide cheyyunnathu: goods-inu sadharana delivery avasanikkunna sthalam, services-inu recipient-inte location (registered aanel GSTIN state). DEPTO Karnataka (29) aanu: Kerala customer (32) aanel IGST, Karnataka customer aanel CGST+SGST. 'GST check' ennu chodichaal invoices-il ithu correct aano njan check cheyyam."],
+[/\bitc\b|input tax credit|credit.*claim|blocked credit/,
+ "ITC (Input Tax Credit) = purchase-inu kodutha GST, output GST-il ninnu kurakkanulla credit. Conditions: valid tax invoice, goods/services kitti, supplier GSTR-1-il report cheythu GSTR-2B-il vannu, supplier tax adachu, return file cheythu. Blocked credits (Sec 17(5)): motor vehicle (chila exceptions), food/beverages, club membership, personal use, works contract (immovable property, exceptions und). ITC time limit: adutha financial year Nov 30 vare (Sec 16(4)). Supplier adachillenkil / 2B-il illenkil ITC reverse cheyyendi varum, pinne vannal re-claim cheyyam. Payment 180 days-inullil supplier-inu koduthillenkil ITC reversal + interest (Rule 37)."],
+[/gstr-?1|gstr-?3b|gstr-?2b|gst return|return file/,
+ "GSTR-1: outward supplies (sales) details — sadharana adutha month 11th. GSTR-2B: supplier report cheytha purchases, ITC claim cheyyanulla statement (auto-generated). GSTR-3B: summary return + tax payment — sadharana 20th (QRMP aanel quarterly, monthly challan). GSTR-9 annual return. Late fee + interest (18% p.a. sadharana) varum. ERP GST Report-il GSTR-1 / 3B figures ready aanu — portal-il file cheyyum munpu 2B-umaayi ITC match cheyyu."],
+[/e-?invoice|irn/,
+ "E-invoice: B2B invoice details Invoice Registration Portal (IRP)-il upload cheythu IRN + QR code edukkanam. Turnover threshold kazhinja registered business-inu mandatory aanu (threshold notifications anusarichu maarum — current limit verify cheyyu). IRN illatha invoice B2B aanel valid tax invoice aavilla, customer-inu ITC kittilla. E-invoice data GSTR-1-ilekku auto pokum."],
+[/e-?way|eway/,
+ "E-way bill: goods movement-inu (sadharana ₹50,000-inu mukalil consignment value) electronic way bill venam. Part A invoice details, Part B vehicle number. Validity distance anusarichu. E-invoice undenkil e-way bill athil ninnu generate cheyyam. Bill illathe goods pidichaal penalty varam."],
+[/reverse charge|\brcm\b/,
+ "Reverse Charge (RCM): supplier-inu pakaram recipient tax adakkanam. Cases: unregistered supplier-il ninnu specified goods/services, GTA (goods transport), legal services, import of services, notified categories (Sec 9(3)/(4)). RCM tax cash aayi adakkanam (ITC vechu alla), pinne eligible aanel ITC claim cheyyam. Self-invoice + payment voucher undakkanam."],
+[/composition scheme|composition tax/,
+ "Composition Scheme: cheriya business-inu turnover-inte flat % tax, quarterly return (CMP-08/GSTR-4). ITC claim cheyyan pattilla, customer-il ninnu GST collect cheyyan pattilla, inter-state supply pattilla. Services-inu separate scheme und. Turnover limit-um conditions-um verify cheyyu."],
+[/gst registration|register cheyy|threshold.*gst/,
+ "GST registration: turnover threshold kazhinjaal mandatory (goods/services/state anusarichu limit maarum). Inter-state supply, e-commerce, casual taxable person thudangiyavarkku threshold illathe thanne registration venam. Voluntary registration-um pattum — appol ella compliance-um varum. Current threshold verify cheyyu."],
+[/hsn|sac code/,
+ "HSN = goods classification code, SAC = services code. Invoice-il HSN/SAC, GST rate, taxable value, place of supply ellaam venam. Turnover anusarichu 4/6 digit HSN mandatory aavum. Wrong HSN = wrong rate risk, notice varam."],
+[/tds.*section|section.*tds|194c|194j|194i|194h|194q|tds rate|tds enthu/,
+ "TDS common sections (rate/threshold maaram — verify cheyyu):\n• 192 Salary — slab rate\n• 194C Contractor — 1% (individual/HUF) / 2% (others)\n• 194J Professional/Technical — 10% / 2% (technical)\n• 194I Rent — 10% (land/building), 2% (plant/machinery)\n• 194H Commission — 5%\n• 194A Interest — 10%\n• 194Q Goods purchase (turnover condition) — 0.1%\n• 194T Partner salary/interest/remuneration — 2%\nTDS adutha month 7th-inu munpu challan adakkanam (March TDS April 30 vare), quarterly TDS return (24Q/26Q), Form 16/16A certificate. PAN illenkil higher rate (20%)."],
+[/\btcs\b|206c/,
+ "TCS: seller collect cheyyunna tax. 206C(1H): goods sale ₹50 lakh-inu mukalil (seller turnover condition) 0.1%. Scrap, timber, minerals pole specified goods-inum TCS und. Buyer-inu athu advance tax credit aayi kittum (26AS/AIS-il). TDS-um TCS-um ore transaction-il randum varathirikkan conditions und."],
+[/income tax|44ad|44ada|presumptive|advance tax|tax slab/,
+ "Income Tax basics: 5 heads — Salary, House Property, Business/Profession, Capital Gains, Other Sources. Business profit P&L-il ninnu, pakshe tax law adjustments (depreciation WDV, disallowances Sec 40/43B, personal expenses) kazhinje taxable income. Presumptive: 44AD (eligible business, turnover-inte % profit), 44ADA (professionals 50%) — conditions/limits verify cheyyu. Advance tax installments: Jun 15, Sep 15, Dec 15, Mar 15. ITR due dates audit undo illayo ennu anusarichu maarum."],
+[/company.*llp|llp.*company|private limited|opc|partnership.*proprietor|mca|roc filing/,
+ "Business forms: Proprietorship (simple, unlimited liability), Partnership (deed, unlimited liability), LLP (limited liability, MCA compliance kuravu, audit threshold und), Private Limited Company (limited liability, shares, directors, MCA annual filings AOC-4/MGT-7, board meetings, statutory audit mandatory), OPC (one person company). Company profit-inu corporate tax, dividend-inu shareholder tax. LLP profit tax LLP level-il, partner share exempt. Incorporation munpu liability, tax, compliance cost ellaam nokki CA/CS advice edukku."],
+[/ind ?as|ifrs|\bias\b|accounting standard/,
+ "Ind AS = India-yude IFRS-converged standards (listed / valiya companies-inu mandatory phases). Key: Ind AS 115 Revenue (performance obligation kazhinjal revenue), 116 Leases (right-of-use asset + lease liability), 109 Financial Instruments (expected credit loss), 2 Inventories (cost or NRV, whichever lower; LIFO illa), 16 PPE (component accounting, revaluation), 12 Income Tax (deferred tax), 7 Cash Flow, 1 Presentation, 10 Events after reporting, 37 Provisions. Cheriya companies AS (Accounting Standards) follow cheyyum."],
+[/us gaap|gaap.*ifrs|ifrs.*gaap/,
+ "IFRS vs US GAAP differences: Inventory — US GAAP LIFO allowed, IFRS/Ind AS LIFO illa. Development cost — IFRS capitalise cheyyam (conditions), US GAAP sadharana expense. Impairment reversal — IFRS (goodwill ozhike) allowed, US GAAP illa. Leases randilum balance sheet-il, classification difference und. Revenue randilum 5-step model pole. US GAAP rules-based, IFRS principles-based."],
+[/marginal cost|contribution|pv ratio|cvp|break.?even.*formula/,
+ "Marginal Costing: Contribution = Sales − Variable Cost. P/V Ratio = Contribution ÷ Sales × 100. Break-Even Sales = Fixed Cost ÷ P/V Ratio. Margin of Safety = Actual Sales − BEP Sales. 'Break-even' ennu chodichaal DEPTO data vechu njan calculate cheyyam (material cost variable, bakki fixed enna assumption-il)."],
+[/variance|standard cost/,
+ "Variance Analysis: Material Price Variance = (Std Price − Actual Price) × Actual Qty; Material Usage = (Std Qty − Actual Qty) × Std Price. Labour Rate/Efficiency, Overhead Expenditure/Volume variances-um und. Favourable = profit koodum, Adverse = kurayum. Standard costing-il budget vs actual compare cheythu reason kandupidikkam."],
+[/budget|forecast|cash flow.*plan/,
+ "Budgeting: Sales, Purchase, Cash, Capital expenditure budgets. Cash budget aanu ettavum important — profit undayalum cash illenkil business nikkum. Rolling forecast monthly update cheyyu: receivable collection days, payable days, salary/GST/TDS due dates ellaam cash plan-il idu."],
+[/abc costing|activity based|relevant cost|make or buy/,
+ "ABC Costing: overhead activity drivers (setup, inspection, delivery) vechu allocate cheyyum — product-wise true cost kittum. Relevant Cost: decision-inu future incremental cash flows mathram; sunk cost ignore cheyyu. Make-or-Buy: variable cost + opportunity cost vs purchase price compare cheyyu."],
+[/audit.*enthu|statutory audit|internal audit|tax audit|materiality|audit assertion/,
+ "Audit: Statutory audit (Companies Act), Tax audit (Sec 44AB — turnover threshold), Internal audit (process/control), GST audit/reconciliation. Auditor assertions check cheyyum: existence, completeness, accuracy, valuation, rights, presentation. Materiality = decision maarunna thuka. Sampling vechu test cheyyum, 100% check alla. Audit fraud kandupidikkum ennu guarantee illa — reasonable assurance mathram."],
+[/ratio.*formula|current ratio|quick ratio|debt equity|roe|roce/,
+ "Key Ratios:\n• Current Ratio = Current Assets ÷ Current Liabilities (2:1 healthy ennu parayum)\n• Quick Ratio = (CA − Stock) ÷ CL (1:1)\n• Debt-Equity = Debt ÷ Equity\n• Gross Margin = Gross Profit ÷ Sales, Net Margin = Net Profit ÷ Sales\n• ROE = Net Profit ÷ Equity, ROCE = EBIT ÷ Capital Employed\n• Receivable Days = Receivable ÷ Sales × 365\n'Ratio analysis' chodichaal DEPTO figures vechu calculate cheyyam."],
+[/working capital|cash conversion|operating cycle/,
+ "Working Capital = Current Assets − Current Liabilities. Cash Conversion Cycle = Inventory Days + Receivable Days − Payable Days. Cycle kuranjaal cash free aavum. Receivable fast collect, stock kurachu, supplier payment terms negotiate — ithaanu working capital management. Profit alla, cash aanu business odikkunnathu."],
+[/depreciation.*method|slm|wdv|written down|straight line/,
+ "Depreciation methods: SLM (Straight Line) = (Cost − Salvage) ÷ Useful Life, ella varshavum same. WDV (Written Down Value) = opening book value-inte % — aadyam kooduthal, pinne kurayum. Units of Production = usage anusarichu. Companies Act Schedule II useful life base, Income Tax WDV rates base — randu depreciation-um vere aavum, deferred tax varam. ERP Assets module SLM/WDV randum support cheyyum."],
+[/inventory valuation|fifo|weighted average|lifo|nrv/,
+ "Inventory valuation: FIFO (aadyam vanna stock aadyam pokum), Weighted Average (average rate) — Ind AS 2 randum allowed, LIFO allowed alla. Stock cost or Net Realisable Value (NRV), whichever lower aayi value cheyyanam. ERP weighted average rate aanu use cheyyunnathu. Physical stock count-um book stock-um match cheyyanam."],
+[/accrual|matching principle|prudence|substance over form|going concern|accounting concept/,
+ "Accounting concepts: Accrual (cash alla, earn/incur cheyyumbol record), Matching (revenue-inte koode athinte cost), Prudence (profit anticipate cheyyaruthu, loss provide cheyyu), Substance over Form (legal form alla, economic reality), Going Concern (business thudarum enna assumption), Consistency (same method thudaruka), Materiality."],
+[/\bca\b.*\bcma\b|\bcma\b.*\bca\b|acca|chartered accountant|cost accountant/,
+ "CA (Chartered Accountant — ICAI): audit, tax, financial reporting. CMA (Cost & Management Accountant — ICMAI): costing, budgeting, management accounting, cost audit. ACCA: UK-based global qualification, IFRS focus. CS (Company Secretary): company law/compliance. Business-inu CA tax/audit-inum, CMA cost/profit improvement-inum help cheyyum."],
+[/capital.*revenue|revenue.*capital|capital expenditure|capex|opex/,
+ "Capital vs Revenue: long-term benefit (asset) = capital expenditure, balance sheet-il capitalise cheythu depreciation. Day-to-day running cost = revenue expenditure, P&L-il expense. Wrong classification profit-um tax-um thettikkum. Repair capital aano revenue aano ennu benefit period nokki decide cheyyu."],
+[/gst.*rate|rate.*gst|hsn rate/,
+ "GST rates slabs: 0%, 5%, 12%, 18%, 28% (cess chila items-inu). Rate HSN/SAC classification anusarichaanu. DEPTO services/materials-inu ethu rate ennu invoice-il set cheythittundu — correct rate aano ennu HSN vechu verify cheyyu, rate notifications maaram."]];
+function jarvisKnowledgeAnswer(q){
+ const n=String(q||"").toLowerCase();
+ if(/ethra|balance|check|analysis|calculate/.test(n)&&!/enthanu|difference|formula|engane|how|what|explain/.test(n))return null;
+ for(const [re,text] of JARVIS_KB){if(re.test(n))return text+JARVIS_DISCLAIMER}
+ return null}
+function jarvisOwnStateCode(){
+ const g=String(settings.gstin||"").trim().toUpperCase();
+ if(/^\d{2}/.test(g))return g.slice(0,2);
+ const st=String(settings.state||"").trim();
+ return /^\d{2}/.test(st)?st.slice(0,2):"29"}
+function jarvisGstChecks(){
+ const from=monthKeyOf(curYear,curMonth)+"-01",to=monthEndStr(curYear,curMonth);
+ const own=jarvisOwnStateCode(),issues=[];
+ const gstinOk=g=>/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(g);
+ const rows=invoices.filter(i=>i.date>=from&&i.date<=to);
+ let outTaxable=0,outGst=0,inTaxable=0,inGst=0,itcNoGstin=0,zeroRated=0;
+ rows.forEach(inv=>{
+  const party=parties.find(p=>p.id===inv.party_id)||{};
+  const gstin=String(party.gstin||"").trim().toUpperCase();
+  const cgst=num(inv.cgst),sgst=num(inv.sgst),igst=num(inv.igst),gst=cgst+sgst+igst;
+  const label=(inv.type==="sales"?"Sales ":"Purchase ")+(inv.number||"")+" "+(party.name||"");
+  if(inv.type==="sales"){outTaxable+=num(inv.taxable);outGst+=gst;if(gst===0&&num(inv.taxable)>0)zeroRated++}
+  else{inTaxable+=num(inv.taxable);inGst+=gst;if(gst>0&&!gstin)itcNoGstin+=gst}
+  if(gstin&&!gstinOk(gstin))issues.push({sev:2,text:label+": GSTIN format thettanu ("+gstin+") — ITC / GSTR-1 problem aavum."});
+  if(igst>0.004&&(cgst>0.004||sgst>0.004))issues.push({sev:3,text:label+": IGST-um CGST/SGST-um randum und — onnu mathram venam."});
+  if(Math.abs(cgst-sgst)>1)issues.push({sev:2,text:label+": CGST "+money(cgst)+" ≠ SGST "+money(sgst)+" — split equal aavanam."});
+  const rate=num(inv.gst_percent);
+  if(rate>0){const exp=r2(num(inv.taxable)*rate/100);
+   if(Math.abs(exp-gst)>Math.max(2,exp*0.01))issues.push({sev:2,text:label+": taxable "+money(inv.taxable)+" × "+rate+"% = GST "+money(exp)+" venam, invoice-il "+money(gst)+" aanu — mismatch."})}
+  if(Math.abs(num(inv.taxable)+gst-num(inv.total))>2)
+   issues.push({sev:2,text:label+": taxable + GST ≠ total ("+money(inv.total)+")."});
+  if(gstin&&gst>0.004){
+   const pState=gstin.slice(0,2);
+   if(pState!==own&&igst<=0.004)issues.push({sev:3,text:label+": party state "+pState+" ("+(gstStateName(pState)||"vere state")+"), nammude state "+own+" — IGST venam, CGST/SGST alla (place of supply)."});
+   if(pState===own&&igst>0.004)issues.push({sev:3,text:label+": party same state ("+own+") aanu — CGST+SGST venam, IGST alla."})}
+  if(!gstin&&igst>0.004&&inv.type==="sales")
+   issues.push({sev:1,text:label+": GSTIN illathe IGST — place of supply vere state aanennu confirm cheyyu (B2C inter-state)."});});
+ let net=null;try{const d=gstData(from,to);net=d.netAfterPaid}catch(e){}
+ return{from,to,own,issues:issues.sort((a,b)=>b.sev-a.sev),
+  outTaxable:r2(outTaxable),outGst:r2(outGst),inTaxable:r2(inTaxable),inGst:r2(inGst),
+  itcNoGstin:r2(itcNoGstin),zeroRated,net,
+  effOut:outTaxable?r2(outGst/outTaxable*100):0,effIn:inTaxable?r2(inGst/inTaxable*100):0}}
+function jarvisGstCheckAnswer(){
+ const c=jarvisGstChecks();
+ const lines=["GST Check — "+monthLabelText()+" (nammude state "+c.own+")",
+  "• Sales taxable "+money(c.outTaxable)+", output GST "+money(c.outGst)+" (effective "+c.effOut+"%)",
+  "• Purchase taxable "+money(c.inTaxable)+", ITC GST "+money(c.inGst)+" (effective "+c.effIn+"%)"];
+ if(c.net!=null)lines.push("• Net GST (output − ITC − paid, credit/debit notes kazhinju): "+money(c.net));
+ if(c.itcNoGstin>0)lines.push("⚠️ Supplier GSTIN illatha purchase ITC "+money(c.itcNoGstin)+" — GSTR-2B-il varilla, ITC risk aanu.");
+ if(c.zeroRated)lines.push("• Zero-GST sales invoice "+c.zeroRated+" ennam — exempt/nil-rated aano confirm cheyyu.");
+ if(c.issues.length){lines.push("Issues ("+c.issues.length+"):");
+  c.issues.slice(0,12).forEach(i=>lines.push("• "+i.text));
+  if(c.issues.length>12)lines.push("• …pinne "+(c.issues.length-12)+" issues koodi.")}
+ else lines.push("✅ Place of supply, CGST/SGST/IGST split, tax arithmetic — mismatch onnum kandilla.");
+ lines.push("Note: GSTR-2B-umaayi ITC match cheyyunnathu portal-il thanne cheyyanam; ERP data vechulla check mathram aanu ithu.");
+ return lines.join("\n")+JARVIS_DISCLAIMER}
+function jarvisRatioAnswer(){
+ const today=todayStr(),rp=receivablePayable(today);
+ const cash=accountBalance("cash",today),bank=accountBalance("bank",today);
+ const stock=stockValueAdj(today),gstNet=gstNetAsOn(today);
+ const lg=ledgerBsTotals(today),lgFa=r2(lg.byType["Fixed Assets"]||0);
+ const lgEq=r2(lg.byType["Equity"]||0),lgLoans=r2(lg.byType["Loans (Liability)"]||0);
+ const ca=r2(stock+rp.rec+rp.suppAdv+cash+bank+Math.max(0,-gstNet)+(lg.assets-lgFa));
+ const cl=r2(rp.pay+rp.custAdv+Math.max(0,gstNet)+salaryPayableAsOn(today)+(lg.liabilities-lgEq-lgLoans));
+ const fa=r2(fixedAssetsSummary(today).nbv+lgFa);
+ const capital=r2(capitalBalance(today)+lgEq),debt=r2(loansBalance(today)+lgLoans);
+ const st=monthStats(curYear,curMonth);
+ const fy=fyPeriod(curYear,curMonth),ps=periodStats(fy.from,fy.to);
+ const sales=ps.salesTaxable,div=(a,b)=>b?r2(a/b):null;
+ const pct=(a,b)=>b?r2(a/b*100)+"%":"—";
+ const fmt=v=>v==null?"—":v;
+ const recDays=sales?Math.round(rp.rec/sales*365):null;
+ const lines=["Ratio Analysis — innathe position + FY sales/profit",
+  "• Current Ratio: "+fmt(div(ca,cl))+" (CA "+money(ca)+" ÷ CL "+money(cl)+")"+(cl&&ca/cl<1?" ⚠️ 1-inu thazhe — liquidity risk":""),
+  "• Quick Ratio: "+fmt(div(r2(ca-stock),cl))+" (stock ozhivakki)",
+  "• Working Capital: "+money(r2(ca-cl)),
+  "• Debt-Equity: "+fmt(div(debt,capital))+" (Debt "+money(debt)+" ÷ Capital "+money(capital)+")",
+  "• Gross Margin (FY): "+pct(ps.gross,sales)+" · Net Margin (FY): "+pct(ps.netProfit,sales),
+  "• Net Margin ("+monthLabelText()+"): "+pct(st.netProfit,st.salesTaxable),
+  "• ROE (FY profit ÷ capital): "+pct(ps.netProfit,capital),
+  "• ROCE approx (FY profit ÷ capital+debt): "+pct(ps.netProfit,r2(capital+debt)),
+  "• Receivable Days: "+(recDays==null?"—":recDays+" days")+" (receivable "+money(rp.rec)+")",
+  "• Fixed Assets NBV: "+money(fa)+" · Stock: "+money(stock)];
+ return lines.join("\n")+JARVIS_DISCLAIMER}
+function jarvisBreakEvenAnswer(){
+ const st=monthStats(curYear,curMonth);
+ const sales=st.salesTaxable,variable=st.materialCost;
+ const contribution=r2(sales-variable);
+ const fixed=r2(st.expenses+st.depreciation-st.income);
+ const pv=sales?contribution/sales:0;
+ const lines=["Break-Even — "+monthLabelText(),
+  "Assumption: material cost variable, bakki expenses + depreciation fixed, other income fixed-inu kurachu.",
+  "• Sales (ex-GST): "+money(sales)+" · Material cost: "+money(variable),
+  "• Contribution: "+money(contribution)+" · P/V Ratio: "+(sales?r2(pv*100)+"%":"—"),
+  "• Fixed cost: "+money(fixed)];
+ if(pv>0&&fixed>0){const bep=r2(fixed/pv);
+  lines.push("• Break-Even Sales: "+money(bep)+" / month");
+  lines.push(sales>=bep?"✅ Ee month BEP kazhinju — margin of safety "+money(r2(sales-bep))+" ("+r2((sales-bep)/sales*100)+"%)."
+   :"⚠️ BEP ethikkan iniyum "+money(r2(bep-sales))+" sales venam.")}
+ else if(fixed<=0)lines.push("Fixed cost other income vechu cover aavunnu — BEP zero-inu thazhe aanu.");
+ else lines.push("Contribution negative/zero aanu — sales price / material cost aadyam correct cheyyanam, BEP calculate cheyyan pattilla.");
+ return lines.join("\n")+JARVIS_DISCLAIMER}
+
 function jarvisAnswer(qRaw){
  const q=String(qRaw||"").toLowerCase();
  const deny=mod=>"Ee data kaanan "+mod+" module permission venam. Super Admin module ON cheythaal parayam.";
  if(/help|sahayam|enthellam|what can/.test(q))
-  return "Chodikkaam: balance, receivable aging, top receivable, payable priority, stock, salary posting, GST, TDS, depreciation, bank rec, duplicate check, audit, month-end checklist, profit compare.\nWork parayaam (preview + Confirm kazhinje save aavum):\n• expense 5000 rent cash\n• receipt 20000 CustomerName bank\n• payment 10000 SupplierName bank\n• debit Salary Expense credit Bank 50000\n• create customer ABC Traders phone 9876543210\n• create ledger Site Rent type Expenses\n• Ziyz innu present / Ziyz overtime 2 hours / Ziyz advance 5000\n• stock out Plywood 5 project ABC Home\nLimits: invoice/quotation create, delete, salary payment, tax filing Jarvis cheyyilla — aa section-il thanne cheyyanam.";
+  return "Chodikkaam: balance, receivable aging, top receivable, payable priority, stock, salary posting, GST, TDS, depreciation, bank rec, duplicate check, audit, month-end checklist, profit compare, GST check, ratio analysis, break-even.\nKnowledge chodikkaam: CGST SGST IGST difference, ITC, GSTR-1/3B, e-invoice, e-way bill, reverse charge, TDS sections, Ind AS/IFRS, US GAAP, marginal costing, variance, audit, working capital, depreciation methods, inventory valuation, CA CMA ACCA.\nWork parayaam (preview + Confirm kazhinje save aavum):\n• expense 5000 rent cash\n• receipt 20000 CustomerName bank\n• payment 10000 SupplierName bank\n• debit Salary Expense credit Bank 50000\n• create customer ABC Traders phone 9876543210\n• create ledger Site Rent type Expenses\n• Ziyz innu present / Ziyz overtime 2 hours / Ziyz advance 5000\n• stock out Plywood 5 project ABC Home\nLimits: invoice/quotation create, delete, salary payment, tax filing Jarvis cheyyilla — aa section-il thanne cheyyanam.";
  if(/morning|briefing|ravile|update/.test(q))return jarvisBriefingLines().join("\n");
  if(/yesterday|innale/.test(q)){const y=jarvisYesterdayEntries();
   return y.length?"Innale "+y.length+" entries:\n"+y.slice(0,15).map(e=>"• "+e.text+(e.amt?" — "+money(e.amt):"")).join("\n")
    :"Innale entries onnum kandilla."}
+ if(/gst check|gst mismatch|itc check|place of supply check|tax check/.test(q)){
+  if(!(auCan("reports")||auCan("money")))return deny("Reports / Money");
+  return jarvisGstCheckAnswer()}
+ if(/ratio analysis|ratios? (engane|nokku|calculate)|current ratio|quick ratio|debt.?equity|working capital (engane|ethra)/.test(q)){
+  if(!auCan("reports"))return deny("Reports");
+  return jarvisRatioAnswer()}
+ if(/break.?even|bep\b/.test(q)){
+  if(!auCan("reports"))return deny("Reports");
+  return jarvisBreakEvenAnswer()}
+ const know=jarvisKnowledgeAnswer(q);if(know)return know;
  const acct=jarvisAccountantAnswer(q);if(acct)return acct;
  if(/cash|bank|balance/.test(q)){
   if(!auCan("money"))return deny("Money");
@@ -9055,7 +9249,9 @@ async function jarvisConfirmAction(){
  if(!jarvisPending||jarvisBusy)return;
  jarvisBusy=true;jarvisRenderPanel();
  try{const out=await jarvisExecuteAction(jarvisPending);
-  if(out.startsWith("✅"))jarvisPending=null;
+  if(out.startsWith("✅")){jarvisPending=null;
+   jarvisChat.push({who:"jarvis",text:"Vere enthenkilum cheyyano? Entry, balance check, allenkil GST check?",
+    options:["GST check","Balance ethra?","Pending enthellam?"]})}
   jarvisChat.push({who:"jarvis",text:out});jarvisSpeakText(out)}
  catch(e){jarvisChat.push({who:"jarvis",text:"Error: "+(e.message||e)})}
  jarvisBusy=false;jarvisAlerts(true);jarvisRenderPanel()}
@@ -9174,6 +9370,277 @@ function jarvisAccountantAnswer(q){
    return lg.name+" ledger balance "+money(ledgerBalance(lg,todayStr()))
     +" ("+lg.account_type+")."}
  return null}
+
+/* ===== Jarvis conversation: follow-up questions + context =====
+   Missing details (amount, ledger, party, date, GST type...) are
+   asked ONE BY ONE with tap options instead of erroring. Context
+   (last party/ledger/staff/topic) is remembered for the panel
+   session so follow-ups like "avanude balance?" work. */
+function jarvisSlot(key,question,options){return{key,question,options:options||[]}}
+function jarvisDateSlot(){return jarvisSlot("date","Ethu date aanu?",["Innu","Innale"])}
+function jarvisAccountSlot(){return jarvisSlot("account","Cash vazhi aano, Bank vazhi aano?",["Cash","Bank"])}
+function jarvisAmountSlot(what){return jarvisSlot("amount",(what||"Amount")+" ethra aanu? (e.g. 5000, 10k, 1.5 lakh)")}
+function jarvisStartFlow(intent,data,slots){
+ jarvisFlow={intent,data:data||{},slots,step:0};
+ return jarvisFlowQuestion()}
+function jarvisFlowQuestion(){
+ if(!jarvisFlow)return null;
+ const slot=jarvisFlow.slots[jarvisFlow.step];
+ if(!slot)return null;
+ return{text:slot.question,options:slot.options}}
+function jarvisFlowBuildCommand(f){
+ const d=f.data;
+ const dateOverride=d.date||null;
+ switch(f.intent){
+  case "expense":case "income":
+   return{command:f.intent+" "+d.amount+" "+(d.category||"Miscellaneous")+" "+(d.account||"cash"),dateOverride};
+  case "receipt":case "payment":
+   return{command:f.intent+" "+d.amount+" "+d.party+" "+(d.account||"cash"),dateOverride};
+  case "gstPayment":
+   return{command:"GST payment "+d.amount+" "+(d.account||"cash"),dateOverride};
+  case "journal":
+   return{command:"debit "+d.debit+" credit "+d.credit+" "+d.amount+(d.narration&&d.narration!=="Skip"?" narration "+d.narration:""),dateOverride};
+  case "ledger":
+   return{command:"create ledger "+d.name+" type "+d.type+(d.opening&&d.opening!=="Skip"?" opening "+d.opening:"")};
+  case "party":
+   return{command:"create "+d.partyType+" "+d.name+(d.phone&&d.phone!=="Skip"?" phone "+d.phone:"")+(d.opening&&d.opening!=="Skip"?" opening "+d.opening:""),
+    overrides:{gstin:(d.gstin&&d.gstin!=="Skip")?String(d.gstin).toUpperCase():""}};
+  case "attendance":
+   return{command:"attendance "+d.staff+" "+d.status,dateOverride};
+  case "overtime":
+   return{command:d.staff+" overtime "+d.hours+" hours",dateOverride};
+  case "advance":
+   return{command:d.staff+" advance "+d.amount,dateOverride};
+  case "stockOut":
+   return{command:"stock out "+d.item+" "+d.qty+" project "+d.project,dateOverride};
+ }
+ return null}
+function jarvisFlowValidate(slot,raw){
+ const v=String(raw||"").trim(),n=jarvisNorm(v);
+ if(!v)return{error:"Onnu parayu — allenkil 'cancel' ennu paranjaal nirtham."};
+ switch(slot.key){
+  case "amount":{const a=jarvisAmount(v);return a>0?{value:a}:{error:"Amount manassilaayilla. Number aayi parayu — e.g. 5000, 10k, 1.5 lakh."}}
+  case "qty":case "hours":{const a=num(v);return a>0?{value:a}:{error:"Number aayi parayu."}}
+  case "account":return /bank/.test(n)?{value:"bank"}:/cash/.test(n)?{value:"cash"}:{error:"Cash aano Bank aano ennu parayu."};
+  case "date":{
+   if(/innu|today/.test(n))return{value:todayStr()};
+   if(/innale|yesterday/.test(n))return{value:jarvisYesterday()};
+   if(/\d{1,2}[\/-]\d{1,2}/.test(n)||/20\d\d-\d{1,2}-\d{1,2}/.test(n))return{value:jarvisDate(v)};
+   return{error:"Date parayu — Innu / Innale / dd/mm/yyyy."}}
+  case "gstType":
+   if(/register|gstin und|yes|athe/.test(n))return{value:"registered"};
+   if(/unregister|illa|no|venda/.test(n))return{value:"unregistered"};
+   return{error:"GST registered aano? 'Registered' / 'Unregistered' ennu parayu."};
+  case "gstin":{
+   if(/skip|illa|venda/.test(n))return{value:"Skip"};
+   const g=v.toUpperCase().replace(/\s/g,"");
+   return /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(g)?{value:g}
+    :{error:"GSTIN format thettanu. 15 character GSTIN parayu, allenkil Skip."}}
+  case "phone":{
+   if(/skip|illa|venda/.test(n))return{value:"Skip"};
+   const ph=v.replace(/\D/g,"");return ph.length>=10?{value:ph}:{error:"10 digit phone parayu, allenkil Skip."}}
+  case "opening":{
+   if(/skip|illa|venda|zero|0/.test(n))return{value:"Skip"};
+   const a=jarvisAmount(v);return a>0?{value:a}:{error:"Opening amount parayu, allenkil Skip."}}
+  case "status":
+   if(/present|^p$/.test(n))return{value:"present"};
+   if(/absent|^a$/.test(n))return{value:"absent"};
+   if(/half|^h$/.test(n))return{value:"half"};
+   if(/leave|^l$/.test(n))return{value:"leave"};
+   return{error:"Present / Absent / Half Day / Leave — ethu aanu?"};
+  case "type":{
+   const found=LEDGER_TYPES.find(t=>jarvisNorm(t)===n)
+    ||LEDGER_TYPES.find(t=>jarvisNorm(t).includes(n)||n.includes(jarvisNorm(t)));
+   if(found)return{value:found};
+   if(/expense/.test(n))return{value:"Expenses"};
+   if(/income/.test(n))return{value:"Income"};
+   if(/liabilit|payable/.test(n))return{value:"Current Liabilities"};
+   if(/asset/.test(n))return{value:"Current Assets"};
+   if(/equity|capital/.test(n))return{value:"Equity"};
+   return{error:"Type parayu — Expenses / Income / Current Assets / Current Liabilities / Equity…"}}
+  case "party":{
+   const pt=jarvisFindParty(v,jarvisFlow.data.partyType)||jarvisFindParty(v);
+   return pt?{value:pt.name}:{error:"'"+v+"' party kandilla. Peru correct aayi parayu, allenkil aadyam 'create customer "+v+"' ennu parayu. Cancel cheyyan 'cancel'."}}
+  case "debit":case "credit":{
+   const lg=jarvisFindLedger(v)||jarvisFindParty(v);
+   return lg?{value:lg.name}:{error:"'"+v+"' ledger kandilla. Ledger peru parayu, allenkil aadyam 'create ledger "+v+"' ennu parayu. Cancel cheyyan 'cancel'."}}
+  case "staff":{
+   const st=jarvisFindStaff(v);
+   return st?{value:st.name}:{error:"'"+v+"' staff kandilla. Peru correct aayi parayu, allenkil Cancel."}}
+  case "item":{
+   const it=jarvisFuzzy(v,stockEntries());
+   return it?{value:it.name}:{error:"'"+v+"' item stock-il kandilla. Item peru parayu, allenkil Cancel."}}
+  default:return{value:v};
+ }}
+function jarvisHandleFlowAnswer(raw){
+ /* returns {text,options} to ask next, or {command,...} when done */
+ const n=jarvisNorm(raw);
+ if(/^(cancel|venda|stop|nirthu| venda)$/.test(n)||n==="cancel"){
+  jarvisFlow=null;
+  return{text:"Ok, cancel cheythu. Onnum save aayilla. Vere enthenkilum venamo?"}}
+ const slot=jarvisFlow.slots[jarvisFlow.step];
+ const res=jarvisFlowValidate(slot,raw);
+ if(res.error)return{text:res.error,options:slot.options};
+ jarvisFlow.data[slot.key]=res.value;
+ /* GST type decides whether GSTIN slot is needed */
+ if(slot.key==="gstType"&&res.value==="unregistered")
+  jarvisFlow.slots=jarvisFlow.slots.filter(x=>x.key!=="gstin");
+ jarvisFlow.step++;
+ if(jarvisFlow.step<jarvisFlow.slots.length)return jarvisFlowQuestion();
+ const built=jarvisFlowBuildCommand(jarvisFlow);
+ jarvisContext.lastTopic=jarvisFlow.intent;
+ jarvisFlow=null;
+ return built||{text:"Manassilaayilla, veendum parayu."}}
+function jarvisDetectFlow(raw){
+ /* Incomplete action command -> flow asking missing details.
+    Questions (ethra/enthanu/how...) are NOT actions. */
+ const q=String(raw||"").trim(),n=jarvisNorm(q);
+ const isQuestion=/\?|enthanu|ethra aanu|engane|how|what|why|difference|explain|formula/.test(n);
+ const amt=jarvisAmount(q);
+ const hasAccount=/\b(cash|bank)\b/.test(n);
+ const hasDate=/\b(innu|innale|today|yesterday)\b/.test(n)||/\d{1,2}[\/-]\d{1,2}/.test(n)||/20\d\d-\d{1,2}-\d{1,2}/.test(n);
+ const dateVal=hasDate?jarvisDate(q):null;
+ const acctVal=/\bbank\b/.test(n)?"bank":"cash";
+ const tailSlots=(data)=>{const sl=[];
+  if(!data.amount)sl.push(jarvisAmountSlot());
+  if(!hasAccount)sl.push(jarvisAccountSlot());
+  if(!hasDate)sl.push(jarvisDateSlot());
+  return sl};
+ let m;
+ if(/gst payment|gst adach|gst pay/.test(n)&&!isQuestion){
+  const data={amount:amt||"",account:hasAccount?acctVal:"",date:dateVal||""};
+  const sl=tailSlots(data);
+  return sl.length?jarvisStartFlow("gstPayment",data,sl):null}
+ if(/\b(expense|income)\b/.test(n)&&!isQuestion&&!/expense ethra|income ethra/.test(n)){
+  const type=/income/.test(n)?"income":"expense";
+  const cat=q.replace(/\b(expense|income|cash|bank|innu|innale|today|yesterday)\b/gi,"")
+   .replace(/[\d,]+(?:\.\d+)?\s*(k|lakh|lakhs)?/gi,"").replace(/\s+/g," ").trim();
+  const data={amount:amt||"",category:cat,account:hasAccount?acctVal:"",date:dateVal||""};
+  const sl=[];
+  if(!data.amount)sl.push(jarvisAmountSlot(type==="expense"?"Expense amount":"Income amount"));
+  if(!cat)sl.push(jarvisSlot("category","Ethu category aanu? (e.g. Rent, Diesel, Salary, Sales Income)"));
+  if(!hasAccount)sl.push(jarvisAccountSlot());
+  if(!hasDate)sl.push(jarvisDateSlot());
+  return sl.length?jarvisStartFlow(type,data,sl):null}
+ if(/\b(receipt|payment)\b/.test(n)&&!isQuestion){
+  const type=/receipt/.test(n)?"receipt":"payment";
+  const partyRaw=q.replace(/\b(receipt|payment|cash|bank|innu|innale|today|yesterday)\b/gi,"")
+   .replace(/[\d,]+(?:\.\d+)?\s*(k|lakh|lakhs)?/gi,"").replace(/\s+/g," ").trim();
+  const party=partyRaw?jarvisFindParty(partyRaw,type==="receipt"?"customer":"supplier")||jarvisFindParty(partyRaw):null;
+  const data={amount:amt||"",party:party?party.name:"",partyType:type==="receipt"?"customer":"supplier",
+   account:hasAccount?acctVal:"",date:dateVal||""};
+  const sl=[];
+  if(!data.amount)sl.push(jarvisAmountSlot());
+  if(!data.party)sl.push(jarvisSlot("party",(type==="receipt"?"Aaril ninnu receipt? Customer peru parayu.":"Aarkku payment? Supplier peru parayu.")));
+  if(!hasAccount)sl.push(jarvisAccountSlot());
+  if(!hasDate)sl.push(jarvisDateSlot());
+  return sl.length?jarvisStartFlow(type,data,sl):null}
+ if(/debit|credit|journal/.test(n)&&!isQuestion){
+  m=q.match(/debit\s+(.+?)\s+credit\s+(.+?)(?:\s+[\d,]+.*)?$/i);
+  const dName=m?m[1].trim():"",cName=m?m[2].replace(/[\d,]+(?:\.\d+)?\s*(k|lakh)?/gi,"").trim():"";
+  const dl=dName?jarvisFindLedger(dName)||jarvisFindParty(dName):null;
+  const cl=cName?jarvisFindLedger(cName)||jarvisFindParty(cName):null;
+  const data={debit:dl?dl.name:"",credit:cl?cl.name:"",amount:amt||"",narration:"",date:dateVal||""};
+  const sl=[];
+  if(!data.debit)sl.push(jarvisSlot("debit","Debit cheyyenda ledger ethu aanu?"));
+  if(!data.credit)sl.push(jarvisSlot("credit","Credit cheyyenda ledger ethu aanu?"));
+  if(!data.amount)sl.push(jarvisAmountSlot("Journal amount"));
+  sl.push(jarvisSlot("narration","Narration enthu ezhuthanam? (venda enkil Skip)",["Skip"]));
+  if(!hasDate)sl.push(jarvisDateSlot());
+  return jarvisStartFlow("journal",data,sl)}
+ m=q.match(/(?:create|add|puthiya|new)\s+ledger\s*(.*)$/i);
+ if(m&&!isQuestion){
+  const rest=(m[1]||"").trim();
+  const nameM=rest.match(/^(.+?)(?:\s+type\s+.+)?$/i);
+  const name=rest&&!/^type\b/i.test(rest)?nameM[1].trim():"";
+  const typeM=rest.match(/\btype\s+(.+?)(?:\s+opening\s+.*)?$/i);
+  const data={name,type:typeM?typeM[1].trim():"",opening:""};
+  const sl=[];
+  if(!data.name)sl.push(jarvisSlot("name","Ledger-inte peru enthu aanu?"));
+  if(!data.type)sl.push(jarvisSlot("type","Ledger type ethu aanu? Athu anusarichu P&L / Balance Sheet-il varum.",
+   ["Expenses","Income","Current Assets","Current Liabilities","Equity"]));
+  sl.push(jarvisSlot("opening","Opening balance undo? Undenkil amount parayu, illenkil Skip.",["Skip"]));
+  return jarvisStartFlow("ledger",data,sl)}
+ m=q.match(/(?:create|add|puthiya|new)\s+(customer|supplier)\s*(.*)$/i);
+ if(m&&!isQuestion){
+  const partyType=m[1].toLowerCase(),rest=(m[2]||"").trim();
+  const name=rest.replace(/\bphone\s+\d+/i,"").replace(/\bopening\s+[\d,]+/i,"").trim();
+  const data={partyType,name,gstType:"",gstin:"",phone:"",opening:""};
+  const sl=[];
+  if(!data.name)sl.push(jarvisSlot("name",(partyType==="customer"?"Customer":"Supplier")+" peru enthu aanu?"));
+  sl.push(jarvisSlot("gstType","GST registered aano?",["Registered","Unregistered"]));
+  sl.push(jarvisSlot("gstin","GSTIN parayu (15 character). Ippol illa enkil Skip.",["Skip"]));
+  sl.push(jarvisSlot("phone","Phone number undo? Illenkil Skip.",["Skip"]));
+  sl.push(jarvisSlot("opening","Opening balance undo? Undenkil amount, illenkil Skip.",["Skip"]));
+  return jarvisStartFlow("party",data,sl)}
+ if(/attendance|present|absent|half day/.test(n)&&!isQuestion&&!/attendance ethra|attendance engane/.test(n)){
+  const staffRaw=q.replace(/\b(attendance|mark|present|absent|half day|half|leave|innu|innale|today|yesterday)\b/gi,"").trim();
+  const staff=staffRaw?jarvisFindStaff(staffRaw):null;
+  const status=/absent/.test(n)?"absent":/half/.test(n)?"half":/leave/.test(n)?"leave":/present/.test(n)?"present":"";
+  const data={staff:staff?staff.name:"",status,date:dateVal||""};
+  const sl=[];
+  if(!data.staff)sl.push(jarvisSlot("staff","Aarude attendance aanu? Staff peru parayu."));
+  if(!data.status)sl.push(jarvisSlot("status","Present aano, Absent aano?",["Present","Absent","Half Day","Leave"]));
+  if(!hasDate)sl.push(jarvisDateSlot());
+  return sl.length?jarvisStartFlow("attendance",data,sl):null}
+ if(/\b(overtime|ot)\b/.test(n)&&!isQuestion){
+  const staffRaw=q.replace(/\b(overtime|ot|hours|hour|hrs|hr|innu|innale)\b/gi,"")
+   .replace(/[\d.]+/g,"").trim();
+  const staff=staffRaw?jarvisFindStaff(staffRaw):null;
+  const hrs=q.match(/([\d.]+)\s*(?:hours|hour|hrs|hr)?/i);
+  const data={staff:staff?staff.name:"",hours:hrs?num(hrs[1]):"",date:dateVal||""};
+  const sl=[];
+  if(!data.staff)sl.push(jarvisSlot("staff","Aarude overtime aanu?"));
+  if(!data.hours)sl.push(jarvisSlot("hours","Ethra hours overtime?"));
+  if(!hasDate)sl.push(jarvisDateSlot());
+  return sl.length?jarvisStartFlow("overtime",data,sl):null}
+ if(/\badvance\b/.test(n)&&!isQuestion&&!/advance tax/.test(n)){
+  const staffRaw=q.replace(/\badvance\b/gi,"").replace(/[\d,]+(?:\.\d+)?\s*(k|lakh)?/gi,"")
+   .replace(/\b(innu|innale)\b/gi,"").trim();
+  const staff=staffRaw?jarvisFindStaff(staffRaw):null;
+  if(staff||staffRaw){
+   const data={staff:staff?staff.name:"",amount:amt||"",date:dateVal||""};
+   const sl=[];
+   if(!data.staff)sl.push(jarvisSlot("staff","Aarkku advance? Staff peru parayu."));
+   if(!data.amount)sl.push(jarvisAmountSlot("Advance amount"));
+   if(!hasDate)sl.push(jarvisDateSlot());
+   return sl.length?jarvisStartFlow("advance",data,sl):null}}
+ if(/stock\s*out/.test(n)&&!isQuestion){
+  m=q.match(/stock\s*out\s*(.*)$/i);
+  const rest=(m[1]||"").trim();
+  const projM=rest.match(/\bproject\s+(.+)$/i);
+  const qtyM=rest.match(/([\d.]+)/);
+  const itemRaw=rest.replace(/\bproject\s+.+$/i,"").replace(/[\d.]+/g,"").trim();
+  const it=itemRaw?jarvisFuzzy(itemRaw,stockEntries()):null;
+  const data={item:it?it.name:"",qty:qtyM?num(qtyM[1]):"",project:projM?projM[1].trim():"",date:dateVal||""};
+  const sl=[];
+  if(!data.item)sl.push(jarvisSlot("item","Ethu item aanu stock out cheyyendathu?"));
+  if(!data.qty)sl.push(jarvisSlot("qty","Ethra qty?"));
+  if(!data.project)sl.push(jarvisSlot("project","Ethu project-inu aanu? Project peru parayu."));
+  if(!hasDate)sl.push(jarvisDateSlot());
+  return sl.length?jarvisStartFlow("stockOut",data,sl):null}
+ return null}
+function jarvisRememberContext(text){
+ const n=jarvisNorm(text);
+ const party=jarvisFindParty(text);
+ if(party&&n.includes(jarvisNorm(party.name).split(" ")[0]))jarvisContext.lastParty=party.name;
+ const lg=jarvisFindLedger(text);
+ if(lg&&n.includes(jarvisNorm(lg.name).split(" ")[0]))jarvisContext.lastLedger=lg.name;
+ const st=jarvisFindStaff(text);
+ if(st&&n.includes(jarvisNorm(st.name).split(" ")[0]))jarvisContext.lastStaff=st.name;
+ const a=jarvisAmount(text);if(a)jarvisContext.lastAmount=a}
+function jarvisChooseOption(msgIdx,optIdx){
+ const msg=jarvisChat[msgIdx];
+ if(msg&&msg.options&&msg.options[optIdx]!=null)jarvisAsk(msg.options[optIdx])}
+function jarvisAlertChoice(alertIdx,optIdx){
+ const a=jarvisAlerts()[alertIdx];if(!a)return;
+ const opt=(a.options||[])[optIdx];if(!opt)return;
+ if(opt.action==="dismiss"){
+  jarvisDismissedAlerts.add(a.title+"|"+a.text);
+  jarvisAlerts(true);jarvisRenderPanel();return}
+ if(opt.cmd){jarvisView="chat";jarvisAsk(opt.cmd);return}
+ if(opt.tab)jarvisGo(opt.tab)}
+
 function jarvisSpeakText(t){
  if(!jarvisSpeak||!("speechSynthesis" in window))return;
  try{speechSynthesis.cancel();
@@ -9185,9 +9652,44 @@ function jarvisToggleSpeak(){
  if(!jarvisSpeak&&"speechSynthesis" in window)speechSynthesis.cancel();
  jarvisRenderPanel()}
 function jarvisAsk(text){
- const q=String(text||"").trim();if(!q)return;
+ let q=String(text||"").trim();if(!q)return;
  jarvisChat.push({who:"me",text:q});
+ jarvisRememberContext(q);
+ /* pronoun follow-up using remembered context */
+ if(/avanude|avalude|athinte|ithinte|his balance|her balance/.test(jarvisNorm(q))){
+  const who=jarvisContext.lastParty||jarvisContext.lastLedger||jarvisContext.lastStaff;
+  if(who)q=who+" balance"}
+ /* edit the pending preview by talking */
+ if(jarvisPending&&/bank|cash|innale|innu|amount|maattu|change/.test(jarvisNorm(q))
+   &&!/confirm|cancel/.test(jarvisNorm(q))){
+  const pl=jarvisPending.payload;let changed=[];
+  if(/\bbank\b/.test(jarvisNorm(q))&&pl.account){pl.account="bank";changed.push("Account: bank")}
+  if(/\bcash\b/.test(jarvisNorm(q))&&pl.account){pl.account="cash";changed.push("Account: cash")}
+  if(/innale|yesterday/.test(jarvisNorm(q))&&pl.date){pl.date=jarvisYesterday();changed.push("Date: "+fmtDate(pl.date))}
+  const na=jarvisAmount(q);
+  if(na&&/amount/.test(jarvisNorm(q))&&pl.amount){pl.amount=na;changed.push("Amount: "+money(na))}
+  if(changed.length){
+   jarvisPending.lines=jarvisPending.lines.concat(["✏️ "+changed.join(" · ")]);
+   const t="Preview update cheythu: "+changed.join(", ")+". Correct aanenkil Confirm adikku.";
+   jarvisChat.push({who:"jarvis",text:t});jarvisView="chat";jarvisRenderPanel();return}}
+ /* continue an open follow-up flow */
+ if(jarvisFlow){
+  const out=jarvisHandleFlowAnswer(q);
+  if(out&&out.command){q=out.command;jarvisFlowOverrides=out}
+  else if(out){
+   jarvisChat.push({who:"jarvis",text:out.text,options:out.options||[]});
+   jarvisView="chat";jarvisRenderPanel();jarvisSpeakText(out.text);return}}
+ else{
+  /* incomplete command -> ask missing details one by one */
+  let flowQ=null;try{flowQ=jarvisDetectFlow(q)}catch(e){flowQ=null}
+  if(flowQ){
+   jarvisChat.push({who:"jarvis",text:flowQ.text,options:flowQ.options||[]});
+   jarvisView="chat";jarvisRenderPanel();jarvisSpeakText(flowQ.text);return}}
  let act=null;try{act=jarvisParseAction(q)}catch(e){act=null}
+ if(act&&!act.error&&jarvisFlowOverrides){
+  if(jarvisFlowOverrides.dateOverride&&act.payload)act.payload.date=jarvisFlowOverrides.dateOverride;
+  if(jarvisFlowOverrides.overrides)Object.assign(act.payload,jarvisFlowOverrides.overrides);
+  jarvisFlowOverrides=null}
  if(act&&act.error){
   jarvisChat.push({who:"jarvis",text:act.error});
   jarvisView="chat";jarvisRenderPanel();jarvisSpeakText(act.error);return}
@@ -9241,20 +9743,24 @@ function jarvisRenderPanel(){
  const sevLabel=s=>s>=3?"Urgent":s===2?"Attention":"Info";
  let body="";
  if(jarvisView==="alerts"){
-  body=alerts.length?alerts.map(a=>`<button type="button" class="jarvisAlert sev${a.sev}" onclick="jarvisGo('${a.tab}')">
+  body=alerts.length?alerts.map((a,ai)=>`<div class="jarvisAlert sev${a.sev}">
+    <button type="button" style="all:unset;cursor:pointer;display:block;width:100%" onclick="jarvisGo('${a.tab}')">
     <span class="jarvisSev">${sevLabel(a.sev)}</span><b>${esc(a.title)}</b>
-    <span>${esc(a.text)}</span>${a.sugg?`<span class="jarvisSugg">💡 ${esc(a.sugg)}</span>`:""}<span class="jarvisOpenLink">Open ›</span></button>`).join("")
+    <span>${esc(a.text)}</span>${a.sugg?`<span class="jarvisSugg">💡 ${esc(a.sugg)}</span>`:""}<span class="jarvisOpenLink">Open ›</span></button>
+    ${a.ask?`<span style="margin-top:8px;font-weight:700;color:var(--green)">${esc(a.ask)}</span>
+     <span class="jarvisChips">${(a.options||[]).map((o,oi)=>`<button onclick="jarvisAlertChoice(${ai},${oi})">${esc(o.label)}</button>`).join("")}</span>`:""}
+    </div>`).join("")
    :`<div class="jarvisEmpty">Preshnangal onnum kandilla. Ellam ok aanu. 👍</div>`;
  }else if(jarvisView==="briefing"){
   body=`<div class="jarvisBrief">${jarvisBriefingLines().map(l=>`<div>${esc(l)}</div>`).join("")}</div>
    <div class="jarvisChips"><button onclick="jarvisSpeakText(jarvisBriefingLines().join('. '))">🔊 Read briefing</button></div>`;
  }else{
   const chips=["Balance ethra?","Receivable ethra?","Payable ethra?","Stock engane?",
-   "Salary ethra?","Receivable aging?","Month-end checklist","Duplicate check","TDS ethra?","Pending enthellam?","Morning briefing","Help"]
+   "Salary ethra?","GST check","Ratio analysis","Break-even","CGST SGST IGST difference","ITC enthanu?","Month-end checklist","Pending enthellam?","Morning briefing","Help"]
    .map(c=>`<button onclick="jarvisAsk('${c}')">${c}</button>`).join("");
   body=`<div class="jarvisChat" id="jarvisChatBox">
-    ${jarvisChat.length?jarvisChat.map(m=>`<div class="jarvisMsg ${m.who}">${esc(m.text).replace(/\n/g,"<br>")}</div>`).join("")
-     :`<div class="jarvisMsg jarvis">Hello! Njan Jarvis. Entu chodikkaam — balance, receivable, stock, salary, profit, pending…</div>`}
+    ${jarvisChat.length?jarvisChat.map((m,mi)=>`<div class="jarvisMsg ${m.who}">${esc(m.text).replace(/\n/g,"<br>")}${m.options&&m.options.length?`<div class="jarvisChips">${m.options.map((o,oi)=>`<button onclick="jarvisChooseOption(${mi},${oi})">${esc(o)}</button>`).join("")}</div>`:""}</div>`).join("")
+     :`<div class="jarvisMsg jarvis">Hello! Njan Jarvis. Entu chodikkaam — balance, GST, ratio, profit… Work paranjaal missing details njan chodichu complete cheyyam.</div>`}
    </div>${jarvisPending?`<div class="jarvisPreview"><b>${esc(jarvisPending.title)}</b><br>${jarvisPending.lines.map(l=>esc(l)).join("<br>")}
     <div class="jarvisActBtns"><button onclick="jarvisConfirmAction()" ${jarvisBusy?"disabled":""}>${jarvisBusy?"Saving…":"✅ Confirm & Save"}</button>
     <button class="ghost" onclick="jarvisCancelAction()">Cancel</button></div></div>`:""}
