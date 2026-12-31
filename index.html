@@ -250,6 +250,19 @@ table.tformat th{background:var(--green);color:#fff;text-align:left}
 table.tformat th.right{text-align:right}
 table.tformat td:nth-child(2){border-right:1.5px solid var(--green)}
 table.tformat tfoot td{font-weight:800;border-top:2px solid var(--green);background:#f0f5ee}
+table.journalFormat{width:100%;min-width:520px;border-collapse:collapse;border:1.5px solid var(--green);background:#fff;color:#1c2520;font-size:14px}
+table.journalFormat th,table.journalFormat td{border:1px solid #dde3da;padding:7px 9px;vertical-align:top;text-align:left}
+table.journalFormat .jfTitle th{background:var(--green);color:#fff;letter-spacing:.06em;text-transform:uppercase;text-align:center;font-weight:800;font-size:15px;padding:6px}
+table.journalFormat .jfHead th{text-align:center;font-weight:800;background:#f0f5ee;color:var(--green)}
+table.journalFormat .jfDate{width:17%;white-space:nowrap}
+table.journalFormat .jfAcct{width:53%}
+table.journalFormat .jfAmt{width:15%;text-align:right;white-space:nowrap}
+table.journalFormat td.jfAmt{text-align:right}
+table.journalFormat .jfCredit{padding-left:42px}
+table.journalFormat .jfDesc{font-style:italic}
+table.journalFormat tfoot td{font-weight:800;background:#f0f5ee;border-top:2px solid var(--green)}
+#printArea table.journalFormat{min-width:520px}
+@media print{#printArea table.journalFormat{min-width:0}}
 .tformatTitle{color:var(--green);letter-spacing:.06em;text-transform:uppercase;font-size:12px;margin:18px 0 8px}
 /* Simple Tally format (P&L / Balance Sheet) — plain black & white like Tally print */
 .tallyDoc{background:#fff;color:#111;font-family:Arial,Helvetica,sans-serif}
@@ -5656,6 +5669,27 @@ function journalLineLabel(l){
  return l.party_id?partyName(l.party_id)
   :(l.account_name||(JOURNAL_ACCOUNTS.find(a=>a[0]===l.account_type)||[])[1]||"Other");
 }
+
+function journalLongDate(s){if(!s)return"—";const d=new Date(s+"T00:00:00");
+ return isNaN(d)?s:d.toLocaleDateString("en-IN",{day:"numeric",month:"long",year:"numeric"})}
+function journalFormatHtml(j){
+ const lines=journalLines(j);
+ const dr=lines.filter(l=>l.debit>0),cr=lines.filter(l=>l.credit>0);
+ const rows=[...dr.map(l=>({l,credit:false})),...cr.map(l=>({l,credit:true}))];
+ const body=rows.length?rows.map((r,i)=>`<tr>
+  ${i===0?`<td class="jfDate" rowspan="${rows.length}">${esc(journalLongDate(j.date))}</td>`:""}
+  <td class="jfAcct${r.credit?" jfCredit":""}">${r.credit?"- ":""}${esc(journalLineLabel(r.l))}</td>
+  <td class="jfAmt">${r.credit?"":money(r.l.debit)}</td>
+  <td class="jfAmt">${r.credit?money(r.l.credit):""}</td></tr>`).join("")
+  :`<tr><td class="jfDate">${esc(journalLongDate(j.date))}</td><td class="jfAcct"></td><td class="jfAmt"></td><td class="jfAmt"></td></tr>`;
+ return `<div class="scroll"><table class="journalFormat">
+  <thead><tr class="jfTitle"><th colspan="4">Journal Entry Format</th></tr>
+  <tr class="jfHead"><th>Date</th><th>Account Name</th><th>Debit</th><th>Credit</th></tr></thead>
+  <tbody>${body}
+  <tr><td class="jfDesc" colspan="2">${esc(j.narration||"")}</td><td></td><td></td></tr></tbody>
+  <tfoot><tr><td colspan="2">Total</td><td class="jfAmt">${money(j.total)}</td><td class="jfAmt">${money(j.total)}</td></tr></tfoot>
+ </table></div>`;
+}
 function vJournals(){
  let list=[...journals];
  if(!curAllMonths)list=list.filter(j=>inSelMonth(j.date));
@@ -5665,12 +5699,11 @@ function vJournals(){
  return journalErrorHtml()+journalFormHtml()+
  `<div class="card"><h3>Journal Entries ${curAllMonths?"(all months)":"— "+monthLabelText()}</h3>
   ${searchBox("Search narration, account, party…")}
-  ${list.length?`<div class="scroll"><table><thead><tr><th>Date</th><th>Narration / Lines</th>
+  ${list.length?`<div class="scroll"><table><thead><tr><th>Date</th><th>Journal Entry</th>
    <th class="right">Debit</th><th class="right">Credit</th><th></th></tr></thead>
   <tbody>${list.map(j=>{const lines=journalLines(j);return `<tr data-search="${esc((j.date+" "+(j.narration||"")+" "+lines.map(l=>journalLineLabel(l)+" "+l.account_type).join(" ")).toLowerCase())}">
    <td style="white-space:nowrap">${fmtDate(j.date)}</td>
-   <td><b>${esc(j.narration||"Journal Entry")}</b><br><span class="muted">${lines.map(l=>
-     (l.debit?"Dr ":"Cr ")+esc(journalLineLabel(l))+" "+money(l.debit||l.credit)).join(" · ")}</span></td>
+   <td>${journalFormatHtml(j)}</td>
    <td class="right"><b>${money(j.total)}</b></td><td class="right"><b>${money(j.total)}</b></td>
    <td style="white-space:nowrap"><button class="small ghost" onclick="viewJournal('${j.id}')">View</button>
    <button class="small ghost" onclick="editJournal('${j.id}')">Edit</button>
@@ -5688,22 +5721,11 @@ function vJournalView(){
  const lines=journalLines(j);
  shareInfo={title:"Journal Entry — "+fmtDate(j.date)+" — "+(settings.company_name||"DEPTO DESIGNS"),
   body:[settings.company_name||"DEPTO DESIGNS","Journal Entry — "+fmtDate(j.date),
-   j.narration||"",...lines.map(l=>(l.debit?"Dr ":"Cr ")+journalLineLabel(l)+" "+money(l.debit||l.credit)),
+   ...lines.filter(l=>l.debit>0).map(l=>journalLineLabel(l)+"  Debit "+money(l.debit)),
+   ...lines.filter(l=>l.credit>0).map(l=>"- "+journalLineLabel(l)+"  Credit "+money(l.credit)),
+   j.narration||"",
    "Total: "+money(j.total)].join("\n")};
- const inner=`<p class="words"><span>Date:</span> <b>${fmtDate(j.date)}</b>
-  ${j.narration?` · <span>Narration:</span> <b>${esc(j.narration)}</b>`:""}</p>
-  <div class="scroll"><table class="tformat"><thead><tr>
-  <th>Debit (Left Side)</th><th class="right">Amount ₹</th>
-  <th>Credit (Right Side)</th><th class="right">Amount ₹</th></tr></thead>
-  <tbody>${(()=>{const dr=lines.filter(l=>l.debit>0),cr=lines.filter(l=>l.credit>0);
-   const n=Math.max(dr.length,cr.length);let out="";
-   for(let i=0;i<n;i++)out+=`<tr><td>${dr[i]?esc(journalLineLabel(dr[i])):""}</td>
-    <td class="right">${dr[i]?money(dr[i].debit):""}</td>
-    <td>${cr[i]?esc(journalLineLabel(cr[i])):""}</td>
-    <td class="right">${cr[i]?money(cr[i].credit):""}</td></tr>`;
-   return out})()}</tbody>
-  <tfoot><tr><td>Total</td><td class="right">${money(j.total)}</td>
-  <td>Total</td><td class="right">${money(j.total)}</td></tr></tfoot></table></div>`;
+ const inner=journalFormatHtml(j);
  return `<div class="card noPrint"><div class="toolbar" style="margin:0">
    <button class="ghost" onclick="editJournal('${j.id}')">Edit</button></div>
   ${shareBtnsHtml()}</div>
