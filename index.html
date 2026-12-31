@@ -3201,14 +3201,15 @@ function vDashboard(){
  const cols=[];for(let i=5;i>=0;i--){const d=new Date(y,m-i,1);const s=monthStats(d.getFullYear(),d.getMonth());
   cols.push({label:MONTHS[d.getMonth()].slice(0,3),sales:s.salesTaxable,profit:s.netProfit})}
  const maxV=Math.max(1,...cols.map(c=>Math.max(Math.abs(c.sales),Math.abs(c.profit))));
+ const showProfit=auCan("reports");
  const chart=cols.map(c=>`<div class="col"><div class="bars">
    <div class="bar" style="height:${Math.max(2,Math.abs(c.sales)/maxV*100)}%" title="Sales (ex-GST) ${money(c.sales)}"></div>
-   <div class="bar ${c.profit<0?"loss":"profit"}" style="height:${Math.max(2,Math.abs(c.profit)/maxV*100)}%" title="Net profit ${money(c.profit)}"></div>
+   ${showProfit?`<div class="bar ${c.profit<0?"loss":"profit"}" style="height:${Math.max(2,Math.abs(c.profit)/maxV*100)}%" title="Net profit ${money(c.profit)}"></div>`:""}
   </div></div>`).join("");
- const recent=[...invoices.map(i=>({date:i.date,created:i.created_at,
+ const recent=[...invoices.filter(i=>i.type==="sales"?auCan("sales"):auCan("purchase")).map(i=>({date:i.date,created:i.created_at,
     text:(i.type==="sales"?"Sales invoice ":"Purchase bill ")+(i.number||"")+" · "+partyName(i.party_id),
     amt:num(i.total),go:`viewInvoice('${i.id}')`})),
-   ...vouchers.map(v=>({date:v.date,created:v.created_at,
+   ...(auCan("money")?vouchers:[]).map(v=>({date:v.date,created:v.created_at,
     text:voucherTypeLabel(v.type)+(v.category?" · "+v.category:"")+(v.party_id?" · "+partyName(v.party_id):"")+" ("+(v.account||"cash")+")",
     amt:num(v.amount),go:`go('${v.type==="receipt"?"receipts":v.type==="payment"?"payments":"expenses"}')`})) ]
   .sort((a,b)=>(b.date||"").localeCompare(a.date||"")||String(b.created||"").localeCompare(String(a.created||""))).slice(0,8);
@@ -3218,10 +3219,14 @@ function vDashboard(){
  const countKpi=(label,val,sub,cls)=>`<div class="kpi ${cls||""}"><div class="klabel">${label}</div><div class="kval">${val}</div><div class="ksub">${sub}</div></div>`;
  const low=stockEntries().map(it=>({it,stock:itemStock(it)})).filter(x=>x.stock<=2)
    .sort((a,b)=>a.stock-b.stock);
+ const hasQuick=["sales","quotations","salesOrders","purchase","money","stockOut","assets","masters","staff"].some(m=>auCan(m));
+ const showRecent=auCan("sales")||auCan("purchase")||auCan("money");
+ const showLowStock=auCan("purchase")||auCan("stockOut")||auCan("masters")||auCan("reports");
  return `
  <div class="kpis">
   ${auCan("sales")?kpi("Today's Sales",todaySales,fmtDate(todayStr())+" · incl. GST"):""}
   ${auCan("sales")?kpi("This Month Sales",st.salesTotal,monthLabelText()+" · incl. GST","gold"):""}
+  ${auCan("purchase")?kpi("This Month Purchases",st.purchTotal,monthLabelText()+" · incl. GST","blue"):""}
   ${auCan("money")?kpi("Cash Balance",accountBalance("cash"),"Opening + all entries","teal"):""}
   ${auCan("money")?kpi("Bank Balance",accountBalance("bank"),"Opening + all entries","blue"):""}
   ${auCan("reports")?kpi("Total Receivable",rp.rec,"Customers owe us","purple"):""}
@@ -3237,8 +3242,9 @@ function vDashboard(){
   ${auCan("staff")?countKpi("Total Staff",stStaffForMonth().length,stStaffError?"Staff data load aayilla":"Menu → Staff section","teal"):""}
   ${auCan("staff")?kpi("Month Salary Payable",stStaffError?0:stMonthNetPayable(),monthLabelText()+" · net payable, all staff","gold"):""}
  </div>
+ ${AU_MODULES.some(([k])=>k!=="dashboard"&&auCan(k))?"":emptyState("No modules open yet","Super Admin ningalkku modules ON cheythaal ava ivide dashboard-il kaanam.")}
  ${moduleGridHtml()}
- <div class="card"><h3>Quick Actions</h3><div class="quick">
+ ${hasQuick?`<div class="card"><h3>Quick Actions</h3><div class="quick">
   ${auCan("sales")?`<button onclick="go('newSales')">+ Sales Invoice</button>`:""}
   ${auCan("quotations")?`<button class="alt" onclick="go('newQuotation')">+ Quotation</button>`:""}
   ${auCan("salesOrders")?`<button class="alt" onclick="go('newSalesOrder')">+ Sales Order</button>`:""}
@@ -3254,13 +3260,13 @@ function vDashboard(){
   ${auCan("masters")?`<button class="alt" onclick="go('customers')">+ Party</button>`:""}
   ${auCan("staff")?`<button class="alt" onclick="go('stAttendance')">Staff Attendance</button>`:""}
   ${auCan("staff")?`<button class="alt" onclick="go('stSalary')">Staff Salary</button>`:""}
- </div></div>
- ${auCan("reports")||auCan("sales")?`<div class="card"><h3>Sales vs Profit — Last 6 Months</h3>
+ </div></div>`:""}
+ ${auCan("reports")||auCan("sales")?`<div class="card"><h3>${showProfit?"Sales vs Profit":"Sales"} — Last 6 Months</h3>
   <div class="chart">${chart}</div>
   <div class="chartLabels">${cols.map(c=>`<span>${c.label}</span>`).join("")}</div>
   <div class="legend"><span><i style="background:var(--green3)"></i>Sales (ex-GST)</span>
-  <span><i style="background:var(--gold)"></i>Net profit</span>
-  <span><i style="background:#d9534f"></i>Loss</span></div></div>`:""}
+  ${showProfit?`<span><i style="background:var(--gold)"></i>Net profit</span>
+  <span><i style="background:#d9534f"></i>Loss</span>`:""}</div></div>`:""}
  ${auCan("sales")?(()=>{const ps=projectDashboardSummary();
    const alerts=[...ps.overdue.map(r=>({...r,alert:"Overdue delivery",cls:"unpaid"})),
     ...ps.dueWeek.filter(r=>!ps.overdue.some(o=>o.key===r.key)).map(r=>({...r,alert:"Due this week",cls:"partial"})),
@@ -3273,21 +3279,21 @@ function vDashboard(){
     <td style="white-space:nowrap">${fmtDate(r.delivery_date)}</td>
     <td><button class="small ghost" onclick="go('workProgress')">Open</button></td></tr>`).join("")}</tbody></table></div>`
    :`<p class="muted">Overdue / due-this-week projects onnum illa. 👍 Menu → Sales → Work Progress</p>`}</div>`})():""}
- <div class="twoCol">
-  <div class="card"><h3>Recent Activity</h3>
+ ${(showRecent||showLowStock)?`<div class="twoCol">
+  ${showRecent?`<div class="card"><h3>Recent Activity</h3>
    ${recent.length?`<div class="scroll"><table style="min-width:0"><thead><tr><th>Date</th><th>Entry</th><th class="right">Amount</th></tr></thead>
    <tbody>${recent.map(r=>`<tr data-search="${esc((r.text+" "+r.date).toLowerCase())}"><td style="white-space:nowrap">${fmtDate(r.date)}</td>
     <td><a href="#" onclick="event.preventDefault();${r.go}" style="color:var(--green);font-weight:600;text-decoration:none">${esc(r.text)}</a></td>
     <td class="right"><b>${money(r.amt)}</b></td></tr>`).join("")}</tbody></table></div>`
-   :`<p class="muted">No entries yet. Create your first sales invoice from Quick Actions above.</p>`}
-  </div>
-  <div class="card"><h3>Low Stock Alerts (≤ 2)</h3>
+   :`<p class="muted">No entries yet.</p>`}
+  </div>`:""}
+  ${showLowStock?`<div class="card"><h3>Low Stock Alerts (≤ 2)</h3>
    ${low.length?`<div class="scroll"><table style="min-width:0"><thead><tr><th>Item</th><th class="right">Stock</th></tr></thead>
    <tbody>${low.map(x=>`<tr><td><b>${esc(x.it.name)}</b> <span class="muted">${esc(x.it.unit||"")}</span></td>
     <td class="right"><span class="pill ${x.stock<=0?"unpaid":"partial"}">${qtyFmt(x.stock)}</span></td></tr>`).join("")}</tbody></table></div>`
    :`<p class="muted">All items have stock above 2. 👍</p>`}
-  </div>
- </div>`;
+  </div>`:""}
+ </div>`:""}`;
 }
 
 
@@ -7614,12 +7620,18 @@ function auAllModules(){const o={};AU_MODULES.forEach(([k])=>o[k]=true);return o
 function auNormalize(u){if(!u)return null;const r=u.role||"custom";
  if(r==="super")return{...u,role:r,modules:auAllModules(),can_edit:true,active:u.active!==false};
  if(r==="owner")return{...u,role:r,modules:auAllModules(),can_edit:false,active:u.active!==false};
- const mods={};AU_MODULES.forEach(([k])=>mods[k]=!!(u.modules&&u.modules[k]));
+ const mods={};AU_MODULES.forEach(([k])=>mods[k]=k==="dashboard"?true:!!(u.modules&&u.modules[k]));
  return{...u,role:"custom",modules:mods,can_edit:!!u.can_edit,active:u.active!==false}}
 function auIsSuper(){return!!auCurrent&&auCurrent.role==="super"}
 function auCanEditBase(){return!!auCurrent&&(auCurrent.role==="super"||(auCurrent.role==="custom"&&auCurrent.can_edit))}
 function auCanEdit(){return auCanEditBase()||(!!auCurrent&&auEditUnlocked)}
 function auCan(mod){if(!auCurrent)return false;
+ /* Dashboard is every unlocked user's home, even when the
+    Dashboard toggle is OFF for a custom user. Its contents
+    (KPIs, tiles, quick actions, chart, recent activity,
+    low stock) are each filtered by the modules actually
+    opened for that user, so nothing extra leaks. */
+ if(mod==="dashboard")return true;
  if(auCurrent.role==="super"||auCurrent.role==="owner")return true;
  return!!(auCurrent.modules&&auCurrent.modules[mod])}
 function auCanTab(t){if(t==="users")return auIsSuper();
@@ -7662,7 +7674,7 @@ function auShowApp(){hideBoot();
  $("gateView").classList.add("hidden");$("appView").classList.remove("hidden");
  $("menuBtn").classList.remove("hidden");$("sectionName").classList.remove("hidden");
  auUpdateHeader();
- if(!auCanTab(tab))tab=auCan("dashboard")?"dashboard":(MENU.flatMap(([,its])=>its.map(([k])=>k)).find(k=>auCanTab(k))||"dashboard");
+ if(!auCanTab(tab))tab="dashboard"; /* filtered dashboard = landing for every user */
  render();saveSnapshot();
 }
 function auShowGate(html){hideBoot();
@@ -7797,8 +7809,9 @@ document.addEventListener("click",function(e){
 },true);
 /* ---------- USER MANAGEMENT (Super Admin only) ---------- */
 function auModulesHtml(selected,disabled){
- return `<div class="modGrid">${AU_MODULES.map(([k,label])=>
-  `<label class="modToggle"><input type="checkbox" class="auMod" value="${k}" ${selected&&selected[k]?"checked":""} ${disabled?"disabled":""}> ${label}</label>`).join("")}</div>`;
+ return `<div class="modGrid">${AU_MODULES.map(([k,label])=>k==="dashboard"
+  ?`<label class="modToggle"><input type="checkbox" class="auMod" value="dashboard" checked disabled> Dashboard (always — shows only opened modules)</label>`
+  :`<label class="modToggle"><input type="checkbox" class="auMod" value="${k}" ${selected&&selected[k]?"checked":""} ${disabled?"disabled":""}> ${label}</label>`).join("")}</div>`;
 }
 function vUsers(){
  if(!auIsSuper())return emptyState("Super Admin only","User Management Super Admin-inu mathram aanu.");
@@ -7845,7 +7858,7 @@ function vUsers(){
 }
 function auRoleChanged(){
  const role=$("auFRole").value,custom=role==="custom";
- document.querySelectorAll(".auMod").forEach(c=>{c.disabled=!custom;if(!custom)c.checked=true});
+ document.querySelectorAll(".auMod").forEach(c=>{if(c.value==="dashboard"){c.checked=true;c.disabled=true;return}c.disabled=!custom;if(!custom)c.checked=true});
  const ce=$("auFCanEdit");ce.disabled=!custom;ce.checked=role==="super";
 }
 function auEditUser(id){auEditId=id;render();window.scrollTo({top:0,behavior:"smooth"})}
@@ -7858,7 +7871,7 @@ async function auSaveUser(btn){
  if(dup)return msg("Ee User ID already und.");
  if(!auEditId&&pass.length<4)return msg("Password minimum 4 characters venam.");
  if(auEditId&&pass&&pass.length<4)return msg("Password minimum 4 characters venam.");
- const mods={};document.querySelectorAll(".auMod").forEach(c=>mods[c.value]=c.checked);
+ const mods={dashboard:true};document.querySelectorAll(".auMod").forEach(c=>mods[c.value]=c.value==="dashboard"?true:c.checked);
  const payload={user_id:uid,name:name||uid,role,
   modules:role==="custom"?mods:auAllModules(),
   can_edit:role==="super"?true:role==="owner"?false:$("auFCanEdit").checked,active:true};
