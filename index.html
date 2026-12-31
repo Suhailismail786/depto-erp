@@ -2830,14 +2830,33 @@ function journalAccountNet(upto,match){
  journals.forEach(j=>{if(upto&&j.date>upto)return;
   journalLines(j).forEach(l=>{if(match(l))net+=l.credit-l.debit})});
  return r2(net)}
+function lineLedger(l){
+ /* Ledger a journal line belongs to: explicit ledger_id, else
+    exact free-text name match. Defined here (used by capital/
+    loans balances); ledgerById/ledgers are hoisted globals. */
+ if(l.ledger_id)return ledgerById(l.ledger_id);
+ return ledgers.find(x=>normItemName(x.name)===normItemName(l.account_name))||null}
 function capitalBalance(upto){
  const opening=openingApplies(upto)?num(settings.opening_capital):0;
- return r2(opening+journalAccountNet(upto,l=>
-  l.account_type==="capital"||/capital|owner/i.test(l.account_name||"")))}
+ return r2(opening+journalAccountNet(upto,l=>{
+  const lg=lineLedger(l);
+  /* Ledger-tagged lines count as Capital only for the system
+     Capital ledger / Equity ledgers — an asset ledger named
+     "Owner Receivable" is an asset, not capital. */
+  if(lg)return lg.system_key==="capital"
+   ||(lg.account_type==="Equity"&&/capital|owner/i.test(lg.name));
+  return l.account_type==="capital"||/capital|owner/i.test(l.account_name||"")}))}
 function loansBalance(upto){
  const opening=openingApplies(upto)?num(settings.opening_loans):0;
- return r2(opening+journalAccountNet(upto,l=>
-  /loan|borrow/i.test(l.account_name||"")))}
+ return r2(opening+journalAccountNet(upto,l=>{
+  const lg=lineLedger(l);
+  /* Ledger-tagged lines count as Loans only for liability-side
+     loan ledgers — "Loan to Staff" (Current Assets) is an asset
+     and stays in Ledger Assets, never a loan liability. */
+  if(lg)return lg.account_type==="Loans (Liability)"
+   ||(["Current Liabilities","Payable"].includes(lg.account_type)
+     &&/loan|borrow/i.test(lg.name));
+  return /loan|borrow/i.test(l.account_name||"")}))}
 
 /* ---------- Credit / Debit notes ----------
    type "credit" = sales return / reduction (DEPTO-CN-xxx):
@@ -5693,8 +5712,14 @@ function ledgerJournalNet(l,from,upto,excludeCounted){
    if(excludeCounted&&(
      ["cash","bank","capital","gst","expense","income"].includes(line.account_type)
      ||line.party_id
-     ||/capital|owner|loan|borrow|suspense/i.test(line.account_name||"")
-     ||/capital|owner|loan|borrow|suspense/i.test(l.name||"")))return;
+     /* Movement already in Capital/Loans rows: only when this
+        ledger really is a capital/loan ledger (same test as
+        capitalBalance/loansBalance). Asset ledgers with loan/
+        owner in the name, and Suspense, count here instead. */
+     ||(l.account_type==="Equity"&&/capital|owner/i.test(l.name||""))
+     ||l.account_type==="Loans (Liability)"
+     ||(["Current Liabilities","Payable"].includes(l.account_type)
+       &&/loan|borrow/i.test(l.name||""))))return;
    net+=naturalDr?(line.debit-line.credit):(line.credit-line.debit)})});
  return r2(net)}
 function ledgerSystemBalance(l,upto){
@@ -5763,12 +5788,12 @@ function vLedgers(){
  const typeOpts=LEDGER_TYPES.map(t=>`<option value="${esc(t)}" ${t===(ed.account_type||"Current Assets")?"selected":""}>${esc(t)}</option>`).join("");
  return ledgerErrorHtml()+`<div class="card"><h3>${ed.id?"Edit":"Create"} Ledger</h3>
  <div class="grid">
-  <div><label>Ledger Name *</label><input id="lgName" value="${esc(ed.name||"")}" placeholder="e.g. Rent Expense, Bank Loan"></div>
-  <div><label>Account Type / Group</label><select id="lgType">${typeOpts}</select></div>
+  <div><label>Ledger Name *</label><input id="lgName" value="${esc(ed.name||"")}" placeholder="e.g. Rent Expense, Bank Loan" ${ed.system_key?"disabled":""}></div>
+  <div><label>Account Type / Group</label><select id="lgType" onchange="onLedgerTypeChange()" ${ed.system_key?"disabled":""}>${typeOpts}</select></div>
   <div><label>Opening Balance ₹</label><input id="lgOpen" type="number" step="any" min="0" value="${ed.opening_balance??0}" ${ed.system_key?"disabled":""}></div>
   <div><label>Opening Dr / Cr</label><select id="lgOpenType" ${ed.system_key?"disabled":""}>
-   <option value="Dr" ${(ed.opening_dr_cr||"Dr")==="Dr"?"selected":""}>Dr</option>
-   <option value="Cr" ${ed.opening_dr_cr==="Cr"?"selected":""}>Cr</option></select></div>
+   <option value="Dr" ${(ed.opening_dr_cr||ledgerDefaultDrCr(ed.account_type||"Current Assets"))==="Dr"?"selected":""}>Dr</option>
+   <option value="Cr" ${(ed.opening_dr_cr||ledgerDefaultDrCr(ed.account_type||"Current Assets"))==="Cr"?"selected":""}>Cr</option></select></div>
   <div><label>Payment Reconciliation</label><select id="lgRecon">
    <option value="0" ${!ed.payment_reconciliation?"selected":""}>Off</option>
    <option value="1" ${ed.payment_reconciliation?"selected":""}>On</option></select></div>
@@ -5776,7 +5801,18 @@ function vLedgers(){
  ${ed.system_key?`<p class="shareNote">System ledger aanu — balance app automatic calculate cheyyum (invoices / vouchers / parties / stock / salary posting-il ninnu). Opening balance ivide koduthaal double count aavum, athu kondu opening Cash/Bank/Capital/Loans/Stock <b>Settings</b>-ilum party opening <b>Customers/Suppliers</b>-ilum aanu kodukkendathu.</p>`:""}
  <div class="rowBtns"><button onclick="saveLedger(this)">💾 Save Ledger</button>
  ${ed.id?`<button class="ghost" onclick="editLedgerId='';render()">Cancel edit</button>`:""}</div>
- <p class="shareNote">Ledger create cheythaal: <b>Journal Entry</b>-il account aayi select cheyyam · opening balance + journal movement <b>Balance Sheet</b>-il type anusarichu varum (Asset types Assets side, Liability/Equity types Liabilities side) · Income/Expense ledger journal movement <b>P&amp;L</b>-il varum · <b>Ledger Statement</b> + <b>Trial Balance</b>-il kaanam. System ledgers (Cash, Bank, Capital, Debtors, Creditors, GST, Salary Payable, Sales, Purchases, Inventories) automatic balance aanu, double count illa.</p></div>
+ <div class="shareNote" style="line-height:1.8">
+  <b>Ledger effect — type anusarichu:</b><br>
+  • <b>Income / Other Income</b> → Journal Credit − Debit aa period <b>P&amp;L Indirect Incomes</b>-il (ledger-wise).<br>
+  • <b>Direct Expenses</b> → Journal Debit − Credit <b>P&amp;L Trading section</b>-il (Gross Profit kurayum).<br>
+  • <b>Expenses</b> → Journal Debit − Credit <b>P&amp;L Indirect Expenses</b>-il.<br>
+  • <b>Current Assets / Bank and Cash / Receivable</b> → Opening + journal movement <b>Balance Sheet Current Assets</b>-il.<br>
+  • <b>Fixed Assets</b> → Opening + journal movement <b>Balance Sheet Fixed Assets</b>-il (Assets module-ilum same asset ittaal double count — oridathu mathram idu).<br>
+  • <b>Current Liabilities / Payable / Duties &amp; Taxes</b> → Opening + journal movement <b>Balance Sheet Current Liabilities</b>-il.<br>
+  • <b>Loans (Liability)</b> → <b>Balance Sheet Loans</b> row-il · <b>Equity</b> → Capital-inte thazhe <b>Ledger Equity / Reserves</b>-il.<br>
+  • Ella ledger-um <b>Ledger Statement</b>-ilum <b>Trial Balance</b>-ilum kaanam. P&amp;L ledger opening balance period P&amp;L-il veendum varilla (statement/Trial Balance-il mathram) — pazhaya profit opening aanel Equity/Capital vazhi idu.<br>
+  • <b>System ledgers</b> (Cash, Bank, Capital, Debtors, Creditors, GST Payable/Receivable, Salary Payable, Sales, Purchases, Inventories) balance app automatic calculate cheyyum; opening ivide koduthaal double count aavum, athu kondu opening Settings / Customers / Suppliers-il aanu kodukkendathu.
+ </div></div>
  <div class="card"><h3>Chart of Accounts (${ledgers.length} ledgers)</h3>
  ${searchBox("Search ledger, type…")}
  ${groups.length?groups.map(([t,rows])=>`<h4>${esc(t)} (${rows.length})</h4>
@@ -5787,7 +5823,7 @@ function vLedgers(){
    <td><b>${esc(l.name)}</b>${l.system_key?` <span class="pill paid">System</span>`:""}${ledgerIsActive(l)?"":` <span class="pill unpaid">Inactive</span>`}</td>
    <td>${esc(l.account_type)}</td>
    <td class="right">${l.system_key?`<span class="muted">auto</span>`:money(l.opening_balance)+" "+esc(l.opening_dr_cr||"Dr")}</td>
-   <td class="right"><b>${money(Math.abs(b))}</b> <span class="pill ${b>=0?"dr":"cr"}">${b>=0?(ledgerIsAssetType(l.account_type)||ledgerIsPlType(l.account_type)&&l.account_type.includes("Expense")?"Dr":"Cr"):(ledgerIsAssetType(l.account_type)?"Cr":"Dr")}</span></td>
+   <td class="right"><b>${money(Math.abs(b))}</b> ${(()=>{const nd=ledgerIsAssetType(l.account_type)||l.account_type==="Expenses"||l.account_type==="Direct Expenses";const side=b>=0?(nd?"Dr":"Cr"):(nd?"Cr":"Dr");return`<span class="pill ${side==="Dr"?"dr":"cr"}">${side}</span>`})()}</td>
    <td>${l.payment_reconciliation?`<span class="pill paid">On</span>`:`<span class="muted">Off</span>`}</td>
    <td style="white-space:nowrap"><button class="small ghost" onclick="openLedgerStatement('${l.id}')">Statement</button>
    <button class="small ghost" onclick="editLedgerId='${l.id}';render();window.scrollTo({top:0})">Edit</button>
@@ -5799,10 +5835,17 @@ function vLedgers(){
  :`<div class="emptyState"><div class="emptyTitle">No ledgers yet</div>
    <p class="muted">${ledgerError?"Aadyam schema-ledger-master.sql Supabase-il run cheyyu, pinne refresh cheyyu — standard chart of accounts automatic create aavum.":"Create the first ledger with the form above."}</p></div>`}
  </div>`}
+function onLedgerTypeChange(){
+ /* New ledger: opening Dr/Cr default follows the type
+    (Asset/Expense Dr, Liability/Equity/Income Cr). */
+ if(editLedgerId)return;
+ const t=$("lgType"),d=$("lgOpenType");
+ if(t&&d)d.value=ledgerDefaultDrCr(t.value)}
 async function saveLedger(btn){if(!auRequireEdit())return;
  if(ledgerError)return msg("Aadyam Supabase SQL Editor-il schema-ledger-master.sql run cheyyu, pinne page refresh cheyyu.");
  const ed=ledgerById(editLedgerId);
- const payload={name:$("lgName").value.trim(),account_type:$("lgType").value,
+ const payload={name:ed&&ed.system_key?ed.name:$("lgName").value.trim(),
+  account_type:ed&&ed.system_key?ed.account_type:$("lgType").value,
   opening_balance:ed&&ed.system_key?num(ed.opening_balance):num($("lgOpen").value),
   opening_dr_cr:ed&&ed.system_key?(ed.opening_dr_cr||"Dr"):$("lgOpenType").value,
   payment_reconciliation:$("lgRecon").value==="1"};
@@ -7005,7 +7048,8 @@ function fyPeriod(y,m){
  return{from:fyStartYear+"-04-01",to:monthEndStr(y,m)};
 }
 function periodStats(from,to){
- let s={salesTaxable:0,purchTaxable:0,expenses:0,income:0,expByCat:{}};
+ let s={salesTaxable:0,purchTaxable:0,expenses:0,income:0,expByCat:{},
+  directByCat:{},indirectByCat:{},incByCat:{}};
  const inPer=d=>d&&d>=from&&d<=to;
  invoices.forEach(inv=>{if(!inPer(inv.date))return;
   if(inv.type==="sales")s.salesTaxable+=num(inv.taxable);
@@ -7019,28 +7063,41 @@ function periodStats(from,to){
     Salary/GST payment vouchers never hit P&L. */
  s.salaryExpense=salaryExpenseIn(from,to);
  if(s.salaryExpense){s.expenses=r2(s.expenses+s.salaryExpense);
-  s.expByCat["Staff Salary (Posted)"]=r2((s.expByCat["Staff Salary (Posted)"]||0)+s.salaryExpense)}
+  s.expByCat["Staff Salary (Posted)"]=r2((s.expByCat["Staff Salary (Posted)"]||0)+s.salaryExpense);
+  s.indirectByCat["Staff Salary (Posted)"]=r2((s.indirectByCat["Staff Salary (Posted)"]||0)+s.salaryExpense)}
  vouchers.forEach(v=>{if(!inPer(v.date))return;
   if(v.type==="expense"){s.expenses+=num(v.amount);
-   const c=v.category||"Miscellaneous";s.expByCat[c]=(s.expByCat[c]||0)+num(v.amount)}
-  if(v.type==="income")s.income+=num(v.amount)});
+   const c=v.category||"Miscellaneous";s.expByCat[c]=(s.expByCat[c]||0)+num(v.amount);
+   const bucket=/direct|labou?r|wage|freight|transport|loading/i.test(c)
+     ?s.directByCat:s.indirectByCat;
+   bucket[c]=r2((bucket[c]||0)+num(v.amount))}
+  if(v.type==="income"){s.income+=num(v.amount);
+   const c=v.category||"Other Income";s.incByCat[c]=r2((s.incByCat[c]||0)+num(v.amount))}});
  journals.forEach(j=>{if(!inPer(j.date))return;
   journalLines(j).forEach(l=>{
    if(l.account_type==="expense"){const net=r2(l.debit-l.credit);
     s.expenses+=net;const c=l.account_name||"Miscellaneous";
-    s.expByCat[c]=(s.expByCat[c]||0)+net}
-   if(l.account_type==="income")s.income+=r2(l.credit-l.debit)})});
+    s.expByCat[c]=(s.expByCat[c]||0)+net;
+    /* Ledger type decides Trading vs Indirect: Direct Expenses
+       ledger = direct whatever its name; Expenses ledger =
+       indirect even if named Wages/Labour. Free-text lines
+       (no ledger) keep the name test. */
+    const lg=lineLedger(l);
+    const isDirect=lg?lg.account_type==="Direct Expenses"
+     :/direct|labou?r|wage|freight|transport|loading/i.test(c);
+    const bucket=isDirect?s.directByCat:s.indirectByCat;
+    bucket[c]=r2((bucket[c]||0)+net)}
+   if(l.account_type==="income"){const net=r2(l.credit-l.debit);
+    s.income+=net;const c=l.account_name||"Other Income";
+    s.incByCat[c]=r2((s.incByCat[c]||0)+net)}})});
  const prev=new Date(from+"T00:00:00");prev.setDate(prev.getDate()-1);
  const prevStr=prev.getFullYear()+"-"+String(prev.getMonth()+1).padStart(2,"0")+"-"+String(prev.getDate()).padStart(2,"0");
  s.openingStockValue=openingStockForPeriod(from,to);
  s.closingStockValue=stockValueAdj(to);
  /* Direct expenses (labour/wages/freight/transport/direct) sit in the
     Trading section; everything else is Indirect. Net profit unchanged. */
- s.directExp=0;s.indirectExpByCat={};
- Object.entries(s.expByCat).forEach(([c,a])=>{
-  if(/direct|labou?r|wage|freight|transport|loading/i.test(c))s.directExp+=a;
-  else s.indirectExpByCat[c]=a});
- s.directExp=r2(s.directExp);
+ s.directExp=r2(Object.values(s.directByCat).reduce((t,a)=>t+a,0));
+ s.indirectExpByCat=s.indirectByCat;
  s.indirectExpenses=r2(s.expenses-s.directExp);
  s.gross=r2(s.salesTaxable+s.closingStockValue-s.openingStockValue-s.purchTaxable-s.directExp);
  s.depreciation=r2(assets.reduce((t,a)=>t+assetAccumDep(a,to)-assetAccumDep(a,prevStr),0));
@@ -7104,15 +7161,18 @@ function vPL(){
  const tradingTotal=r2(Math.max(
   st.openingStockValue+st.purchTaxable+st.directExp+(st.gross>0?st.gross:0),
   st.salesTaxable+st.closingStockValue+(st.gross<0?-st.gross:0)));
+ const directRows=Object.entries(st.directByCat||{}).sort((a,b)=>b[1]-a[1])
+  .map(([c,a])=>({l:c,i:a,it:1,ind:1,drill:{tab:"expenses",cat:c,period:"range"}}));
  const left=[{l:"Opening Stock",o:st.openingStockValue,drill:{tab:"inventory"}},
   {l:"Purchase Accounts",o:st.purchTaxable,b:1,drill:{tab:"purchase",period:"range"}},
-  {l:"Direct Expenses",o:st.directExp,b:1,drill:{tab:"expenses",cat:"__direct",period:"range"}}];
+  {l:"Direct Expenses",o:st.directExp,b:1,drill:{tab:"expenses",cat:"__direct",period:"range"}},
+  ...directRows];
  const right=[{l:"Sales Accounts",o:st.salesTaxable,b:1,drill:{tab:"sales",period:"range"}},
   {l:"Closing Stock",o:st.closingStockValue,it:1,drill:{tab:"inventory"}}];
  if(st.gross>=0)left.push({l:"Gross Profit c/o",o:st.gross,drill:{tab:"bs"}});
  else right.push({l:"Gross Loss c/o",o:-st.gross,drill:{tab:"bs"}});
- while(left.length<4)left.push({l:""});
- while(right.length<4)right.push({l:""});
+ while(left.length<Math.max(4,right.length))left.push({l:""});
+ while(right.length<left.length)right.push({l:""});
  left.push({l:"",o:tradingTotal,cls:"sub"});
  right.push({l:"",o:tradingTotal,cls:"sub"});
  left.push({l:"",cls:"gap"});right.push({l:"",cls:"gap"});
@@ -7126,8 +7186,9 @@ function vPL(){
  const right2=[];
  if(st.gross>=0)right2.push({l:"Gross Profit b/f",o:st.gross,drill:{tab:"bs"}});
  else left2.splice(1,0,{l:"Gross Loss b/f",i:-st.gross,it:1,ind:1,drill:{tab:"bs"}});
- const incRows=[];
- if(st.income)incRows.push({l:"Other Income",i:st.income,it:1,ind:1,drill:{tab:"expenses",cat:"__income",period:"range"}});
+ const incRows=Object.entries(st.incByCat||{}).sort((a,b)=>b[1]-a[1])
+  .map(([c,a])=>({l:c,i:a,it:1,ind:1,drill:{tab:"expenses",cat:"__income",period:"range"}}));
+ if(st.income&&!incRows.length)incRows.push({l:"Other Income",i:st.income,it:1,ind:1,drill:{tab:"expenses",cat:"__income",period:"range"}});
  if(st.assetGain)incRows.push({l:"Profit on Sale of Asset",i:st.assetGain,it:1,ind:1,drill:{tab:"assets"}});
  right2.push({l:"Indirect Incomes",o:r2(st.income+st.assetGain),b:1,drill:{tab:"expenses",cat:"__income",period:"range"}},...incRows);
  const plTotal=r2(indirectTotal+(st.gross<0?-st.gross:0)+(st.netProfit>0?st.netProfit:0));
@@ -7186,15 +7247,16 @@ function vBS(){
     Tally-style "Difference in opening balances" plug, which
     shrinks as opening balances are entered. */
  const difference=r2(totalAssets-currentLiab-capital-(loans+lgLoans)-lgEquity-plCurrent);
- const left=[{l:"Capital Account",o:capital||null,b:1,drill:{tab:"ledgerDetail",kind:"capital"}},{l:"",cls:"gap"},
+ const left=[{l:"Capital Account",o:capital||null,b:1,drill:{tab:"ledgerDetail",kind:"capital"}}];
+ if(lgEquity)left.push({l:"Ledger Equity / Reserves",i:lgEquity,ind:1,drill:{tab:"trialBalance"}});
+ left.push({l:"",cls:"gap"},
   {l:"Loans (Liability)",o:r2(loans+lgLoans)||null,b:1,drill:{tab:"ledgerDetail",kind:"loan"}},{l:"",cls:"gap"},
   {l:"Current Liabilities",o:currentLiab,b:1,drill:{tab:"ledgerDetail",kind:"currentLiab"}},
   {l:"Duties & Taxes",i:gstPayable||null,ind:1,drill:{tab:"gst"}},
-  {l:"Sundry Creditors",i:rp.pay,ind:1,drill:{tab:"recpay",filter:"supplier"}}];
+  {l:"Sundry Creditors",i:rp.pay,ind:1,drill:{tab:"recpay",filter:"supplier"}});
  if(salaryPayable)left.push({l:"Salary Payable",i:salaryPayable,ind:1,drill:{tab:"stTotalPayable"}});
  if(rp.custAdv)left.push({l:"Advance from Customers",i:rp.custAdv,ind:1,drill:{tab:"recpay",filter:"customer"}});
  if(lgCurrentLiab)left.push({l:"Ledger Liabilities (Chart of Accounts)",i:lgCurrentLiab,ind:1,drill:{tab:"trialBalance"}});
- if(lgEquity)left.push({l:"Ledger Equity / Reserves",i:lgEquity,ind:1,drill:{tab:"trialBalance"}});
  left.push({l:"",cls:"gap"},{l:"Suspense A/c",b:1,drill:{tab:"ledgerDetail",kind:"suspense"}},{l:"",cls:"gap"},
   {l:"Profit & Loss A/c",o:plCurrent,b:1,drill:{tab:"pl"}},
   {l:"Opening Balance",it:1,ind:1,drill:{tab:"pl"}},
@@ -7286,7 +7348,9 @@ function bsComponents(){
  const totalAssets=r2(fa+lgFa+currentAssets);
  const plCurrent=periodStats(per.from,per.to).netProfit;
  return{per,upto,rp,cash,bank,stock,fa,gstPayable,gstCredit,salaryPayable,
-  capital,loans,currentAssets,
+  capital,loans,lgFa,lgEquity,lgLoans,
+  lgCurrentAssets:r2(lgBs.assets-lgFa),
+  lgCurrentLiab:r2(lgBs.liabilities-lgEquity-lgLoans),currentAssets,
   currentLiab,totalAssets,plCurrent,
   difference:r2(totalAssets-currentLiab-capital-loans-lgLoans-lgEquity-plCurrent),lgBs}}
 function vLedgerDetail(){
@@ -7313,6 +7377,7 @@ function vLedgerDetail(){
     ${drillTr("Bank Accounts",c.bank,"drillTo('bankbook')")}
     ${c.rp.suppAdv?drillTr("Advance to Suppliers",c.rp.suppAdv,"drillTo('recpay',{filter:'supplier'})"):""}
     ${c.gstCredit?drillTr("GST Input Credit",c.gstCredit,"drillTo('gst')"):""}
+    ${c.lgCurrentAssets?drillTr("Ledger Assets (Chart of Accounts)",c.lgCurrentAssets,"drillTo('trialBalance')","Ledger opening + journal movement"):""}
     </tbody><tfoot><tr class="tot"><td>Current Assets</td>
     <td class="right">${money(c.currentAssets)}</td></tr></tfoot></table></div>`}
   else if(kind==="currentLiab"){
@@ -7322,6 +7387,7 @@ function vLedgerDetail(){
     ${drillTr("Sundry Creditors",c.rp.pay,"drillTo('recpay',{filter:'supplier'})","Suppliers payable")}
     ${c.salaryPayable?drillTr("Salary Payable",c.salaryPayable,"drillTo('stTotalPayable')","Posted salary net payable − salary payments"):""}
     ${c.rp.custAdv?drillTr("Advance from Customers",c.rp.custAdv,"drillTo('recpay',{filter:'customer'})"):""}
+    ${c.lgCurrentLiab?drillTr("Ledger Liabilities (Chart of Accounts)",c.lgCurrentLiab,"drillTo('trialBalance')","Ledger opening + journal movement"):""}
     </tbody><tfoot><tr class="tot"><td>Current Liabilities</td>
     <td class="right">${money(c.currentLiab)}</td></tr></tfoot></table></div>`}
   else{
@@ -7336,7 +7402,9 @@ function vLedgerDetail(){
     <tr><td><b>Total Assets</b></td><td class="right"><b>${money(c.totalAssets)}</b></td></tr>
     ${drillTr("Less: Current Liabilities",-c.currentLiab,"drillTo('ledgerDetail',{kind:'currentLiab'})")}
     ${drillTr("Less: Capital Account",-c.capital,"drillTo('ledgerDetail',{kind:'capital'})")}
-    ${drillTr("Less: Loans (Liability)",-c.loans,"drillTo('ledgerDetail',{kind:'loan'})")}
+    ${drillTr("Less: Loans (Liability)",-r2(c.loans+c.lgLoans),"drillTo('ledgerDetail',{kind:'loan'})")}
+    ${c.lgEquity?drillTr("Less: Ledger Equity / Reserves",-c.lgEquity,"drillTo('trialBalance')"):""}
+    ${c.lgFa?drillTr("Fixed Assets (Ledger)",c.lgFa,"drillTo('trialBalance')","Included in Total Assets"):""}
     ${drillTr("Less: Profit & Loss A/c (Current Period)",-c.plCurrent,"drillTo('pl')")}
     </tbody><tfoot><tr class="tot"><td>Difference in opening balances</td>
     <td class="right">${money(c.difference)}</td></tr></tfoot></table></div>`}
