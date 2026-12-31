@@ -9641,16 +9641,133 @@ function jarvisAlertChoice(alertIdx,optIdx){
  if(opt.cmd){jarvisView="chat";jarvisAsk(opt.cmd);return}
  if(opt.tab)jarvisGo(opt.tab)}
 
-function jarvisSpeakText(t){
- if(!jarvisSpeak||!("speechSynthesis" in window))return;
+
+/* ===== Jarvis lady Malayalam voice =====
+   Picks a female Malayalam (ml-IN) voice when the device has one,
+   else female Indian-English, else any female voice. Spoken text
+   is converted to Malayalam script (key templates + phrase map)
+   so she speaks Malayalam, not Manglish. */
+let _jarvisVoice=null,_jarvisVoiceTried=false;
+const JARVIS_FEMALE_HINTS=["female","woman","lady","sobhana","ananya","priya","lekha","veena","kalpana","heera","aria","jenny","samantha","zira","catherine","fiona","moira","tessa","karen","serena","allison","ava","susan","vicki","victoria","kajal","aditi","raveena","salli","joanna","ivy","kendra","kimberly","amy","emma","nicole","ruth","seema","shruti","divya","meera","lakshmi","anjali","kavya","nisha","pooja","sneha"];
+const JARVIS_MALE_HINTS=["male"," man","ravi","david","daniel","alex","fred","jorge","diego","thomas","george","arthur","brian","christopher","eric","guy","james","matthew","russell","justin","joey","mizuki"];
+function jarvisPickVoice(){
+ if(!("speechSynthesis" in window))return null;
+ let voices=[];try{voices=speechSynthesis.getVoices()||[]}catch(e){}
+ if(!voices.length)return _jarvisVoice;
+ const score=v=>{
+  const name=(v.name||"").toLowerCase(),lang=(v.lang||"").toLowerCase().replace("_","-");
+  let sc=0;
+  if(lang==="ml-in")sc+=100;else if(lang.startsWith("ml"))sc+=90;
+  else if(lang==="en-in")sc+=40;else if(lang.startsWith("en"))sc+=20;
+  if(JARVIS_FEMALE_HINTS.some(h=>name.includes(h)))sc+=50;
+  if(JARVIS_MALE_HINTS.some(h=>name.includes(h)))sc-=60;
+  if(/malayalam/.test(name))sc+=30;
+  if(/google/.test(name))sc+=5;
+  if(v.default)sc+=2;
+  return sc};
+ const best=voices.slice().sort((a,b)=>score(b)-score(a))[0];
+ _jarvisVoice=best||null;_jarvisVoiceTried=true;
+ return _jarvisVoice}
+if("speechSynthesis" in window){
+ try{speechSynthesis.getVoices();
+  speechSynthesis.addEventListener("voiceschanged",()=>jarvisPickVoice())}catch(e){}}
+/* Manglish -> Malayalam script phrase map for speech (longest first) */
+const JARVIS_ML_PHRASES=[
+["Good morning","സുപ്രഭാതം"],["good morning","സുപ്രഭാതം"],["Hello","ഹലോ"],["hello","ഹലോ"],
+["Morning Briefing","രാവിലത്തെ വിവരങ്ങൾ"],["morning briefing","രാവിലത്തെ വിവരങ്ങൾ"],
+["Innathe reminders","ഇന്നത്തെ ഓർമ്മപ്പെടുത്തലുകൾ"],["innathe reminders","ഇന്നത്തെ ഓർമ്മപ്പെടുത്തലുകൾ"],
+["Urgent reminders onnum illa","അടിയന്തര ഓർമ്മപ്പെടുത്തലുകൾ ഒന്നും ഇല്ല"],
+["Entries onnum illa","എൻട്രികൾ ഒന്നും ഇല്ല"],["entries onnum illa","എൻട്രികൾ ഒന്നും ഇല്ല"],
+["pinne","പിന്നെ"],["entries koodi","എൻട്രികൾ കൂടി"],["entries","എൻട്രികൾ"],["entry","എൻട്രി"],
+["Innale","ഇന്നലെ"],["innale","ഇന്നലെ"],["Innu","ഇന്ന്"],["innu","ഇന്ന്"],["Innathe","ഇന്നത്തെ"],["innathe","ഇന്നത്തെ"],
+["Receivable overdue","കിട്ടാനുള്ള പണം കാലാവധി കഴിഞ്ഞു"],["Receivable pending","കിട്ടാനുള്ള പണം ബാക്കിയുണ്ട്"],
+["Payable due","കൊടുക്കാനുള്ള പണം കാലാവധി കഴിഞ്ഞു"],["Payable pending","കൊടുക്കാനുള്ള പണം ബാക്കിയുണ്ട്"],
+["Cash balance negative aanu","ക്യാഷ് ബാലൻസ് നെഗറ്റീവ് ആണ്"],["Bank balance negative aanu","ബാങ്ക് ബാലൻസ് നെഗറ്റീവ് ആണ്"],
+["Cash + Bank kuravaanu","ക്യാഷും ബാങ്കും കുറവാണ്"],["Negative stock und","നെഗറ്റീവ് സ്റ്റോക്ക് ഉണ്ട്"],
+["Low stock","സ്റ്റോക്ക് കുറവാണ്"],["Quotation validity kazhinju","ക്വട്ടേഷൻ കാലാവധി കഴിഞ്ഞു"],
+["Quotation validity aduthu","ക്വട്ടേഷൻ കാലാവധി അടുത്തു"],["Pending quotations","ക്വട്ടേഷനുകൾ ബാക്കിയുണ്ട്"],
+["Sales Order delivery overdue","സെയിൽസ് ഓർഡർ ഡെലിവറി വൈകി"],["Sales Order delivery aduthu","സെയിൽസ് ഓർഡർ ഡെലിവറി അടുത്തു"],
+["Pending Sales Orders","സെയിൽസ് ഓർഡറുകൾ ബാക്കിയുണ്ട്"],["Work Progress delay","ജോലി പുരോഗതി വൈകി"],
+["Project delivery ee week","ഈ ആഴ്ച പ്രോജക്ട് ഡെലിവറി ഉണ്ട്"],["Project follow-up due","പ്രോജക്ട് ഫോളോ അപ്പ് സമയമായി"],
+["Attendance incomplete","ഹാജർ പൂർത്തിയായിട്ടില്ല"],["Salary payable pending","ശമ്പളം കൊടുക്കാൻ ബാക്കിയുണ്ട്"],
+["Salary post cheythittilla","ശമ്പളം പോസ്റ്റ് ചെയ്തിട്ടില്ല"],["GST payable und","ജി എസ് ടി അടയ്ക്കാനുണ്ട്"],
+["GST credit und","ജി എസ് ടി ക്രെഡിറ്റ് ഉണ്ട്"],["GST due aduthu","ജി എസ് ടി അടയ്ക്കേണ്ട സമയം അടുത്തു"],
+["Trial Balance difference und","ട്രയൽ ബാലൻസിൽ വ്യത്യാസമുണ്ട്"],["Negative ledger balance","ലെഡ്ജർ ബാലൻസ് നെഗറ്റീവ് ആണ്"],
+["TDS payable und","ടി ഡി എസ് അടയ്ക്കാനുണ്ട്"],["Advance tax installment","അഡ്വാൻസ് ടാക്സ് ഗഡു"],
+["Depreciation ee month","ഈ മാസത്തെ ഡിപ്രീസിയേഷൻ"],["Month-end closing aduthu","മാസാവസാന ക്ലോസിങ് അടുത്തു"],
+["Duplicate entry doubt","ഇരട്ട എൻട്രി സംശയമുണ്ട്"],["Unbalanced journal und","ബാലൻസ് ആകാത്ത ജേണൽ ഉണ്ട്"],
+["GST mismatch doubt und","ജി എസ് ടി പൊരുത്തക്കേട് സംശയമുണ്ട്"],["Audit trail review","ഓഡിറ്റ് പരിശോധന"],
+["Yesterday entries","ഇന്നലത്തെ എൻട്രികൾ"],["Preshnangal onnum kandilla","പ്രശ്നങ്ങൾ ഒന്നും കണ്ടില്ല"],
+["Ellam ok aanu","എല്ലാം ശരിയാണ്"],
+["kittan und","കിട്ടാനുണ്ട്"],["kodukkan und","കൊടുക്കാനുണ്ട്"],["adakkan und","അടയ്ക്കാനുണ്ട്"],
+["baaki und","ബാക്കിയുണ്ട്"],["check cheyyu","പരിശോധിക്കൂ"],["check cheyyam","പരിശോധിക്കാം"],
+["open cheyyu","തുറക്കൂ"],["parayu","പറയൂ"],["parayam","പറയാം"],["chodikk","ചോദിക്കൂ"],
+["cheyyanam","ചെയ്യണം"],["cheyyam","ചെയ്യാം"],["cheyyu","ചെയ്യൂ"],["cheythu","ചെയ്തു"],["cheythittilla","ചെയ്തിട്ടില്ല"],
+["marakkanda","മറക്കരുത്"],["nokkamo","നോക്കാമോ"],["nokkam","നോക്കാം"],["nokku","നോക്കൂ"],
+["ayakkamo","അയയ്ക്കാമോ"],["ayakkam","അയയ്ക്കാം"],["ethra","എത്ര"],["engane","എങ്ങനെ"],
+["enthellam","എന്തെല്ലാം"],["enthu","എന്ത്"],["aarkku","ആർക്ക്"],["evide","എവിടെ"],
+["mathram","മാത്രം"],["koodi","കൂടി"],["ellaam","എല്ലാം"],["ellam","എല്ലാം"],["onnum","ഒന്നും"],
+["illa","ഇല്ല"],["undu","ഉണ്ട്"],["und","ഉണ്ട്"],["aanu","ആണ്"],["alla","അല്ല"],
+["kuravaanu","കുറവാണ്"],["kuravu","കുറവ്"],["aduthu","അടുത്തു"],["kazhinju","കഴിഞ്ഞു"],
+["ee month","ഈ മാസം"],["ee week","ഈ ആഴ്ച"],["adutha month","അടുത്ത മാസം"],
+["customers-il ninnu","ഉപഭോക്താക്കളിൽ നിന്ന്"],["suppliers-inu","വിതരണക്കാർക്ക്"],["staff","ജീവനക്കാർ"],
+["Receivable","കിട്ടാനുള്ളത്"],["receivable","കിട്ടാനുള്ളത്"],["Payable","കൊടുക്കാനുള്ളത്"],["payable","കൊടുക്കാനുള്ളത്"],
+["Cash","ക്യാഷ്"],["cash","ക്യാഷ്"],["Bank","ബാങ്ക്"],["bank","ബാങ്ക്"],["Balance","ബാലൻസ്"],["balance","ബാലൻസ്"],
+["Salary","ശമ്പളം"],["salary","ശമ്പളം"],["Stock","സ്റ്റോക്ക്"],["stock","സ്റ്റോക്ക്"],
+["Sales","സെയിൽസ്"],["sales","സെയിൽസ്"],["Purchase","പർച്ചേസ്"],["purchase","പർച്ചേസ്"],
+["invoice","ഇൻവോയ്സ്"],["Invoice","ഇൻവോയ്സ്"],["bill","ബിൽ"],["Bill","ബിൽ"],
+["quotation","ക്വട്ടേഷൻ"],["Quotation","ക്വട്ടേഷൻ"],["order","ഓർഡർ"],["Order","ഓർഡർ"],
+["project","പ്രോജക്ട്"],["Project","പ്രോജക്ട്"],["delivery","ഡെലിവറി"],["Delivery","ഡെലിവറി"],
+["GST","ജി എസ് ടി"],["TDS","ടി ഡി എസ്"],["ITC","ഐ ടി സി"],["CGST","സി ജി എസ് ടി"],
+["SGST","എസ് ജി എസ് ടി"],["IGST","ഐ ജി എസ് ടി"],["P&L","ലാഭനഷ്ടം"],
+["Preview ready aanu","പ്രിവ്യൂ തയ്യാറാണ്"],["Correct aanenkil Confirm adikku","ശരിയാണെങ്കിൽ കൺഫേം അമർത്തൂ"],
+["appol mathram save aavum","അപ്പോൾ മാത്രം സേവ് ആകും"],["save aavum","സേവ് ആകും"],
+["permission venam","അനുമതി വേണം"],["Ee work cheyyan","ഈ ജോലി ചെയ്യാൻ"],
+["Njan Jarvis","ഞാൻ ജാർവിസ്"],["njan Jarvis","ഞാൻ ജാർവിസ്"],
+["₹","രൂപ "],["•",""],["✅",""],["👍",""],["💡",""],["⚠️",""],["🎙️",""]];
+function jarvisToMalayalam(t){
+ let out=String(t||"");
+ for(const [a,b] of JARVIS_ML_PHRASES)out=out.split(a).join(b);
+ return out.replace(/\s+/g," ").trim()}
+function jarvisBriefingLinesMl(){
+ const lines=[],y=jarvisYesterday(),yest=jarvisYesterdayEntries();
+ lines.push("സുപ്രഭാതം! ഇന്ന് "+fmtDate(todayStr())+".");
+ if(auCan("money"))lines.push("ക്യാഷ് "+money(accountBalance("cash"))+" · ബാങ്ക് "+money(accountBalance("bank"))+".");
+ if(jarvisCanRec()||jarvisCanPay()){const rp=receivablePayable();
+  lines.push((jarvisCanRec()?"കിട്ടാനുള്ളത് "+money(rp.rec):"")+(jarvisCanRec()&&jarvisCanPay()?" · ":"")+(jarvisCanPay()?"കൊടുക്കാനുള്ളത് "+money(rp.pay):"")+".")}
+ lines.push("ഇന്നലെ ("+fmtDate(y)+") "+yest.length+" എൻട്രികൾ:");
+ if(yest.length)yest.slice(0,15).forEach(e=>lines.push("• "+jarvisToMalayalam(e.text)+(e.amt?" — "+money(e.amt):"")));
+ else lines.push("• എൻട്രികൾ ഒന്നും ഇല്ല.");
+ if(yest.length>15)lines.push("• പിന്നെ "+(yest.length-15)+" എൻട്രികൾ കൂടി.");
+ const alerts=jarvisAlerts().filter(a=>a.sev>=2);
+ lines.push("ഇന്നത്തെ ഓർമ്മപ്പെടുത്തലുകൾ ("+alerts.length+"):");
+ if(alerts.length)alerts.slice(0,10).forEach(a=>lines.push("• "+jarvisToMalayalam(a.title)+" — "+jarvisToMalayalam(a.text)));
+ else lines.push("• അടിയന്തര ഓർമ്മപ്പെടുത്തലുകൾ ഒന്നും ഇല്ല.");
+ return lines}
+function jarvisSpeakText(t,force){
+ if((!jarvisSpeak&&!force)||!("speechSynthesis" in window))return;
  try{speechSynthesis.cancel();
-  const u=new SpeechSynthesisUtterance(String(t).replace(/[₹•✅👍]/g," ").slice(0,600));
-  u.lang="en-IN";speechSynthesis.speak(u)}catch(e){}}
+  const voice=jarvisPickVoice();
+  const text=jarvisToMalayalam(t).slice(0,2400);
+  /* speak sentence by sentence so long briefings are not cut off */
+  const parts=text.match(/[^.!?\n]+[.!?]?/g)||[text];
+  parts.map(x=>x.trim()).filter(Boolean).forEach(part=>{
+   const u=new SpeechSynthesisUtterance(part);
+   u.lang="ml-IN";u.rate=0.95;u.pitch=1.1;u.volume=1;
+   if(voice)u.voice=voice;
+   speechSynthesis.speak(u)})}catch(e){}}
+function jarvisSpeakBriefing(){jarvisSpeakText(jarvisBriefingLinesMl().join(". "),true)}
+function jarvisSpeakReminders(){
+ const alerts=jarvisAlerts().filter(a=>a.sev>=2);
+ if(!alerts.length){jarvisSpeakText("അടിയന്തര ഓർമ്മപ്പെടുത്തലുകൾ ഒന്നും ഇല്ല. എല്ലാം ശരിയാണ്.",true);return}
+ jarvisSpeakText("ഇന്നത്തെ ഓർമ്മപ്പെടുത്തലുകൾ. "+alerts.slice(0,10)
+  .map(a=>jarvisToMalayalam(a.title)+". "+jarvisToMalayalam(a.text)).join(" "),true)}
 function jarvisToggleSpeak(){
  jarvisSpeak=!jarvisSpeak;
  try{localStorage.setItem("depto_jarvis_speak",jarvisSpeak?"1":"0")}catch(e){}
  if(!jarvisSpeak&&"speechSynthesis" in window)speechSynthesis.cancel();
- jarvisRenderPanel()}
+ jarvisRenderPanel();
+ if(jarvisSpeak)jarvisSpeakText("ഹലോ, ഞാൻ ജാർവിസ്. ഇനി ഞാൻ മലയാളത്തിൽ സംസാരിക്കാം.",true)}
 function jarvisAsk(text){
  let q=String(text||"").trim();if(!q)return;
  jarvisChat.push({who:"me",text:q});
@@ -9707,12 +9824,12 @@ function jarvisAskFromInput(){const el=$("jarvisInput");if(!el)return;
  const v=el.value;el.value="";jarvisAsk(v)}
 function jarvisVoice(){
  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(!SR){jarvisChat.push({who:"jarvis",text:"Ee browser-il voice input illa. Type cheythu chodikk."});
+ if(!SR){jarvisChat.push({who:"jarvis",text:"ഈ ബ്രൗസറിൽ വോയ്സ് ഇൻപുട്ട് ഇല്ല. ടൈപ്പ് ചെയ്ത് ചോദിക്കൂ."});
   jarvisView="chat";jarvisRenderPanel();return}
  try{
-  _jarvisRec=new SR();_jarvisRec.lang="en-IN";_jarvisRec.interimResults=false;
+  _jarvisRec=new SR();_jarvisRec.lang="ml-IN";_jarvisRec.interimResults=false;
   _jarvisRec.onresult=e=>{const t=e.results[0][0].transcript;jarvisAsk(t)};
-  _jarvisRec.onerror=()=>{jarvisChat.push({who:"jarvis",text:"Voice kelkkan pattiyilla — veendum try cheyyu, allenkil type cheyyu."});
+  _jarvisRec.onerror=()=>{jarvisChat.push({who:"jarvis",text:"ശബ്ദം കേൾക്കാൻ പറ്റിയില്ല — വീണ്ടും ശ്രമിക്കൂ, അല്ലെങ്കിൽ ടൈപ്പ് ചെയ്യൂ."});
    jarvisView="chat";jarvisRenderPanel()};
   _jarvisRec.start();
   const b=$("jarvisMicBtn");if(b)b.textContent="🎙️ Listening…";
@@ -9743,17 +9860,17 @@ function jarvisRenderPanel(){
  const sevLabel=s=>s>=3?"Urgent":s===2?"Attention":"Info";
  let body="";
  if(jarvisView==="alerts"){
-  body=alerts.length?alerts.map((a,ai)=>`<div class="jarvisAlert sev${a.sev}">
+  body=`<div class="jarvisChips"><button onclick="jarvisSpeakReminders()">🔔 ഓർമ്മപ്പെടുത്തലുകൾ കേൾക്കുക</button></div>`+(alerts.length?alerts.map((a,ai)=>`<div class="jarvisAlert sev${a.sev}">
     <button type="button" style="all:unset;cursor:pointer;display:block;width:100%" onclick="jarvisGo('${a.tab}')">
     <span class="jarvisSev">${sevLabel(a.sev)}</span><b>${esc(a.title)}</b>
     <span>${esc(a.text)}</span>${a.sugg?`<span class="jarvisSugg">💡 ${esc(a.sugg)}</span>`:""}<span class="jarvisOpenLink">Open ›</span></button>
     ${a.ask?`<span style="margin-top:8px;font-weight:700;color:var(--green)">${esc(a.ask)}</span>
      <span class="jarvisChips">${(a.options||[]).map((o,oi)=>`<button onclick="jarvisAlertChoice(${ai},${oi})">${esc(o.label)}</button>`).join("")}</span>`:""}
     </div>`).join("")
-   :`<div class="jarvisEmpty">Preshnangal onnum kandilla. Ellam ok aanu. 👍</div>`;
+   :`<div class="jarvisEmpty">പ്രശ്നങ്ങൾ ഒന്നും കണ്ടില്ല. എല്ലാം ശരിയാണ്. 👍</div>`);
  }else if(jarvisView==="briefing"){
-  body=`<div class="jarvisBrief">${jarvisBriefingLines().map(l=>`<div>${esc(l)}</div>`).join("")}</div>
-   <div class="jarvisChips"><button onclick="jarvisSpeakText(jarvisBriefingLines().join('. '))">🔊 Read briefing</button></div>`;
+  body=`<div class="jarvisBrief">${jarvisBriefingLinesMl().map(l=>`<div>${esc(l)}</div>`).join("")}</div>
+   <div class="jarvisChips"><button onclick="jarvisSpeakBriefing()">🔊 ബ്രീഫിങ് കേൾക്കുക</button><button onclick="jarvisSpeakReminders()">🔔 ഓർമ്മപ്പെടുത്തലുകൾ കേൾക്കുക</button></div>`;
  }else{
   const chips=["Balance ethra?","Receivable ethra?","Payable ethra?","Stock engane?",
    "Salary ethra?","GST check","Ratio analysis","Break-even","CGST SGST IGST difference","ITC enthanu?","Month-end checklist","Pending enthellam?","Morning briefing","Help"]
@@ -9775,7 +9892,7 @@ function jarvisRenderPanel(){
   ${jarvisOpen?`<div class="jarvisPanel" role="dialog" aria-label="Jarvis assistant">
    <div class="jarvisHead"><div><b>Jarvis</b><span>DEPTO ERP Assistant</span></div>
     <div class="jarvisHeadBtns">
-     <button class="ghost small" onclick="jarvisToggleSpeak()" title="Speak replies">${jarvisSpeak?"🔊 On":"🔇 Off"}</button>
+     <button class="ghost small" onclick="jarvisToggleSpeak()" title="മലയാളം വോയ്സ്">${jarvisSpeak?"🔊 മലയാളം":"🔇 വോയ്സ്"}</button>
      <button class="ghost small" onclick="jarvisAlerts(true);jarvisRenderPanel()" title="Refresh analysis">↻</button>
      <button class="ghost small" onclick="jarvisToggle(false)" aria-label="Close Jarvis">✕</button>
     </div></div>

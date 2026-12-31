@@ -1,6 +1,6 @@
 /* DEPTO ERP service worker — static shell cache only.
    Supabase API/auth requests always go to the network (fresh data). */
-const CACHE = "depto-erp-v45";
+const CACHE = "depto-erp-v46";
 const SHELL = [
   "./",
   "./index.html",
