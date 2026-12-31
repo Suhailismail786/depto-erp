@@ -878,6 +878,7 @@ let tmpLogoData=null,tmpQrData=null;
 let user=null,parties=[],items=[],invoices=[],invItems=[],vouchers=[],settings={...DEFAULT_SETTINGS};
 let quotations=[],qItems=[],salesOrders=[],soItems=[],docsError="";
 let journals=[],journalError="",journalForm=null;
+let ledgers=[],ledgerError="",editLedgerId="",ledgerStmtId="",_ledgerSeedTried=false;
 let stockOuts=[],stockOutError="",editStockOutId="",stockOutProjectFilter="";
 let assets=[],assetError="",editAssetId="",viewAssetId="";
 let projProfitProject="";
@@ -914,7 +915,7 @@ const AU_TAB_MODULE={dashboard:"dashboard",sales:"sales",newSales:"sales",invoic
  purchase:"purchase",newPurchase:"purchase",stockOut:"stockOut",
  receipts:"money",payments:"money",expenses:"money",journals:"money",journalView:"money",
  voucherForm:"money",cashbook:"money",bankbook:"money",reminders:"money",assets:"assets",assetView:"assets",
- customers:"masters",suppliers:"masters",items:"masters",
+ customers:"masters",suppliers:"masters",items:"masters",ledgers:"masters",ledgerStatement:"masters",trialBalance:"reports",
  pl:"reports",bs:"reports",inventory:"reports",depreciation:"reports",statement:"reports",
  recpay:"reports",gst:"reports",daybook:"reports",projectProfit:"reports",ledgerDetail:"reports",settings:"settings",users:"settings",backup:"settings"};
 function auTabModule(t){if(t&&t.startsWith("st"))return"staff";return AU_TAB_MODULE[t]||"dashboard"}
@@ -981,7 +982,7 @@ function saveSnapshot(){
     curMonth,curYear,auCurrent:{...auCurrent,password_hash:undefined},
     parties,items,invoices,invItems,vouchers,settings,quotations,qItems,
     salesOrders,soItems,journals,stockOuts,assets,projects,salaryPostings,
-    creditNotes,stStaffData,stAttData,stAttBoundary,stOtData,stAdvances,
+    creditNotes,ledgers,stStaffData,stAttData,stAttBoundary,stOtData,stAdvances,
     stAdjData,stPayData,stSettingsData,stSalHist};
    const txt=JSON.stringify(snap,strip);
    if(txt.length<3500000)localStorage.setItem(SNAP_KEY,txt);
@@ -1005,9 +1006,10 @@ function trySnapshotBoot(){
  try{
   user=snap._tokenUser;
   ({parties,items,invoices,invItems,vouchers,quotations,qItems,salesOrders,
-    soItems,journals,stockOuts,assets,projects,salaryPostings,creditNotes,
+    soItems,journals,stockOuts,assets,projects,salaryPostings,creditNotes,ledgers,
     stStaffData,stAttData,stAttBoundary,stOtData,stAdvances,stAdjData,
     stPayData,stSalHist}=snap);
+  ledgers=Array.isArray(ledgers)?ledgers:[];
   settings={...DEFAULT_SETTINGS,...(snap.settings||{})};
   stSettingsData={...stSettingsData,...(snap.stSettingsData||{})};
   if(snap.tab)tab=snap.tab;
@@ -1148,15 +1150,15 @@ const MENU=[
  ["Sales",[["sales","Sales Invoices"],["newSales","New Sales Invoice"],["quotations","Quotations"],["newQuotation","New Quotation"],["salesOrders","Sales Orders"],["newSalesOrder","New Sales Order"],["creditNotes","Credit / Debit Notes"],["workProgress","Work Progress"]]],
  ["Purchase",[["purchase","Purchase Bills"],["newPurchase","New Purchase"],["stockOut","Manual Stock Out"]]],
  ["Money",[["receipts","Receipts"],["payments","Payments"],["reminders","Payment Reminders"],["expenses","Expenses"],["journals","Journal Entries"],["cashbook","Cash Book"],["bankbook","Bank Book"]]],
- ["Masters",[["customers","Customers"],["suppliers","Suppliers"],["items","Items / Stock"]]],
+ ["Masters",[["customers","Customers"],["suppliers","Suppliers"],["items","Items / Stock"],["ledgers","Ledger Master / Chart of Accounts"]]],
  ["Assets",[["assets","Fixed Assets"]]],
- ["Reports",[["pl","Profit & Loss"],["bs","Balance Sheet"],["projectProfit","Project Profit"],["inventory","Inventory Report"],["depreciation","Depreciation Report"],["statement","Party Statement"],["recpay","Receivable & Payable"],["gst","GST Report"],["daybook","Day Book"]]],
+ ["Reports",[["pl","Profit & Loss"],["bs","Balance Sheet"],["projectProfit","Project Profit"],["inventory","Inventory Report"],["depreciation","Depreciation Report"],["statement","Party Statement"],["recpay","Receivable & Payable"],["gst","GST Report"],["daybook","Day Book"],["trialBalance","Trial Balance (Ledger)"]]],
  ["Staff",[["stStaff","Staff"],["stAttendance","Attendance"],["stOvertime","Overtime"],["stAdvances","Advances"],["stSalary","Salary"],["stTotalPayable","Total Payable"],["stPayslip","Payslip"],["stMonthlyReport","Monthly Report"],["stAttendanceReport","Attendance Report"],["stStaffList","Staff List"],["stImport","Bulk Import"],["stSettings","Staff Settings"]]],
  ["Settings",[["settings","Settings"],["users","User Management"],["backup","Backup & Export"]]]];
 const TITLES={};MENU.forEach(([,its])=>its.forEach(([k,t])=>TITLES[k]=t));
 TITLES.invoiceView="Invoice";TITLES.voucherForm="Voucher";
 TITLES.quotationView="Quotation";TITLES.salesOrderView="Sales Order";TITLES.journalView="Journal Entry";TITLES.assetView="Asset Details";
-TITLES.ledgerDetail="Account Detail";
+TITLES.ledgerDetail="Account Detail";TITLES.ledgerStatement="Ledger Statement";TITLES.trialBalance="Trial Balance (Ledger)";
 /* Odoo-style top module bar: [module, [[tab,label],...]] shown in one
    line at top-left under the header for the open module. Special keys
    income/transfer/debitNotes are handled in topGo(). */
@@ -1165,15 +1167,15 @@ const TOP_MODULES=[
  ["Sales",[["dashboard","Dashboard"],["quotations","Quotations"],["salesOrders","Sales Orders"],["sales","Sales Invoices"],["creditNotes","Credit Notes"],["workProgress","Work Progress"],["reminders","Payment Reminders"]]],
  ["Purchase",[["dashboard","Dashboard"],["purchase","Purchase Bills"],["newPurchase","New Purchase"],["stockOut","Stock Out"],["debitNotes","Debit Notes"]]],
  ["Money",[["dashboard","Dashboard"],["receipts","Receipts"],["payments","Payments"],["expenses","Expenses"],["income","Income"],["transfer","Transfer"],["journals","Journal"],["cashbook","Cash Book"],["bankbook","Bank Book"],["reminders","Payment Reminders"]]],
- ["Masters",[["dashboard","Dashboard"],["customers","Customers"],["suppliers","Suppliers"],["items","Items / Stock"]]],
+ ["Masters",[["dashboard","Dashboard"],["customers","Customers"],["suppliers","Suppliers"],["items","Items / Stock"],["ledgers","Ledgers"]]],
  ["Assets",[["dashboard","Dashboard"],["assets","Fixed Assets"],["depreciation","Depreciation Report"]]],
- ["Reports",[["dashboard","Dashboard"],["pl","Profit & Loss"],["bs","Balance Sheet"],["gst","GST Report"],["inventory","Inventory"],["projectProfit","Project Profit"],["statement","Party Statement"],["recpay","Receivable & Payable"],["depreciation","Depreciation"],["daybook","Day Book"]]],
+ ["Reports",[["dashboard","Dashboard"],["pl","Profit & Loss"],["bs","Balance Sheet"],["gst","GST Report"],["inventory","Inventory"],["projectProfit","Project Profit"],["statement","Party Statement"],["recpay","Receivable & Payable"],["depreciation","Depreciation"],["daybook","Day Book"],["trialBalance","Trial Balance"]]],
  ["Staff",[["dashboard","Dashboard"],["stStaff","Staff"],["stAttendance","Attendance"],["stOvertime","Overtime"],["stAdvances","Advances"],["stSalary","Salary"],["stTotalPayable","Total Payable"],["stPayslip","Payslip"],["stMonthlyReport","Monthly Report"],["stAttendanceReport","Attendance Report"],["stStaffList","Staff List"],["stImport","Bulk Import"],["stSettings","Staff Settings"]]],
  ["Settings",[["dashboard","Dashboard"],["settings","Settings"],["users","User Management"],["backup","Backup & Export"]]]];
 /* view/form tabs -> which top-bar item/module they belong to */
 const TOP_ACTIVE={newSales:"sales",invoiceView:"sales",newQuotation:"quotations",quotationView:"quotations",
  newSalesOrder:"salesOrders",salesOrderView:"salesOrders",newPurchase:"purchase",
- journalView:"journals",assetView:"assets",ledgerDetail:"bs",voucherForm:"expenses"};
+ journalView:"journals",assetView:"assets",ledgerDetail:"bs",voucherForm:"expenses",ledgerStatement:"ledgers"};
 function topModuleFor(t){
  const a=TOP_ACTIVE[t]||t;
  if(a==="dashboard")return TOP_MODULES[0];
@@ -1261,7 +1263,7 @@ function restoreFormValues(cap){
 function navSnapshot(){return{tab,month:curMonth,year:curYear,repFrom,repTo,repRangeTouched,
  allMonths:curAllMonths,voucherType,recPayFilter,expenseCatFilter,
  listPeriod:listPeriod?{...listPeriod}:null,assetCatFilter,ledgerDetailKind,
- stmtPartyId,editPartyId,editItemId,editVoucherId,editStockOutId,editAssetId,
+ stmtPartyId,ledgerStmtId,editLedgerId,editPartyId,editItemId,editVoucherId,editStockOutId,editAssetId,
  viewAssetId,editProjectId,projectForm,invForm,docForm,cnForm,journalForm,
  projProfitProject,reminderAgeFilter,stockOutProjectFilter,projectStatusFilter,
  stPayslipStaffId,dirty:_formDirty&&_dirtyTab===tab,formCap:captureFormValues(),
@@ -1302,7 +1304,7 @@ async function navRestore(e){
  recPayFilter=e.recPayFilter||"";expenseCatFilter=e.expenseCatFilter||"";
  listPeriod=e.listPeriod||null;assetCatFilter=e.assetCatFilter||"";
  ledgerDetailKind=e.ledgerDetailKind||ledgerDetailKind;
- stmtPartyId=e.stmtPartyId||"";editPartyId=e.editPartyId||"";
+ stmtPartyId=e.stmtPartyId||"";ledgerStmtId=e.ledgerStmtId||"";editLedgerId=e.editLedgerId||"";editPartyId=e.editPartyId||"";
  editItemId=e.editItemId||"";editVoucherId=e.editVoucherId||"";
  editStockOutId=e.editStockOutId||"";editAssetId=e.editAssetId||"";
  viewAssetId=e.viewAssetId||"";editProjectId=e.editProjectId||"";
@@ -1395,7 +1397,7 @@ function filterChipHtml(label){
  return `<div class="filterChip noPrint"><span>${esc(label)}</span>
   <button class="ghost" onclick="clearDrillFilters()">✕ Clear filter</button></div>`}
 const MONTH_TABS=["creditNotes","stStaff","stAttendance","stOvertime","stAdvances","stSalary","stTotalPayable","stPayslip","stMonthlyReport","stAttendanceReport","stStaffList","stImport","stSettings","dashboard","sales","purchase","stockOut","quotations","salesOrders","receipts","payments","expenses","journals","assets","workProgress"];
-const REPORT_TABS=["pl","bs","projectProfit","inventory","depreciation","statement","recpay","gst","daybook","ledgerDetail","cashbook","bankbook"];
+const REPORT_TABS=["pl","bs","projectProfit","inventory","depreciation","statement","recpay","gst","daybook","ledgerDetail","cashbook","bankbook","ledgerStatement","trialBalance"];
 const LIST_TABS=["sales","purchase","stockOut","quotations","salesOrders","receipts","payments","expenses","journals","creditNotes"];
 /* Standard Month/Year selector shown at the top of each section that
    uses month/year (not a global bar, not on forms/view/print pages). */
@@ -1453,7 +1455,7 @@ function render(){
   receipts:()=>vVoucherList("receipt"),payments:()=>vVoucherList("payment"),expenses:()=>vVoucherList("expense"),
   journals:vJournals,journalView:vJournalView,reminders:vPaymentReminders,
   cashbook:()=>vBook("cash"),bankbook:()=>vBook("bank"),
-  customers:()=>vParties("customer"),suppliers:()=>vParties("supplier"),items:vItems,
+  customers:()=>vParties("customer"),suppliers:()=>vParties("supplier"),items:vItems,ledgers:vLedgers,ledgerStatement:vLedgerStatement,trialBalance:vTrialBalance,
   stockOut:vStockOut,assets:vAssets,assetView:vAssetView,pl:vPL,bs:vBS,projectProfit:vProjectProfit,inventory:vInventory,depreciation:vDepreciation,statement:vStatement,recpay:vRecPay,gst:vGST,daybook:vDayBook,ledgerDetail:vLedgerDetail,settings:vSettings,users:vUsers,backup:vBackup,
   stStaff:()=>stView(stVStaff),stAttendance:()=>stView(stVAtt),stOvertime:()=>stView(stVOT),
   stAdvances:()=>stView(stVAdv),stSalary:()=>stView(stVSalary),stTotalPayable:()=>stView(stVTotal),creditNotes:vCreditNotes,
@@ -2682,7 +2684,18 @@ async function loadAllInner(opts){
   (async()=>{try{creditNotes=await opt("erp_credit_notes","date");creditNoteError=""}
    catch(e){creditNotes=[];creditNoteError=e.message||String(e)}})(),
   (async()=>{try{auditLog=await opt("erp_audit_log","created_at",false,500);auditLogError=""}
-   catch(e){auditLog=[];auditLogError=e.message||String(e)}})()
+   catch(e){auditLog=[];auditLogError=e.message||String(e)}})(),
+  (async()=>{try{ledgers=await opt("erp_ledgers","name");ledgerError="";
+     if(!ledgers.length&&!_ledgerSeedTried){_ledgerSeedTried=true;
+      const rows=LEDGER_SEED.map(([name,account_type,system_key,pr])=>({name,account_type,
+       system_key:system_key||null,opening_balance:0,opening_dr_cr:ledgerDefaultDrCr(account_type),
+       payment_reconciliation:!!pr,is_active:true}));
+      const ins=await sb.from("erp_ledgers").insert(rows).select("*");
+      if(!ins.error&&ins.data)ledgers=ins.data;
+      else{const again=await sb.from("erp_ledgers").select("*").order("name").limit(5000);
+       if(!again.error&&again.data&&again.data.length)ledgers=again.data;
+       else if(ins.error)ledgerError=ins.error.message||String(ins.error)}}}
+   catch(e){ledgers=[];ledgerError=e.message||String(e)}})()
  ]).then(()=>{if(auCurrent){
    if(!/^(new|invoiceView|quotationView|salesOrderView|journalView|assetView|voucherForm)/.test(tab)
       &&!document.querySelector("#tabContent input:focus,#tabContent textarea:focus,#tabContent select:focus"))render();
@@ -2997,7 +3010,7 @@ function journalLines(j){
  if(typeof a==="string"){try{a=JSON.parse(a)}catch(e){a=[]}}
  if(!Array.isArray(a))return[];
  return a.map(l=>({account_type:l.account_type||"other",
-  account_name:l.account_name||"",party_id:l.party_id||null,
+  account_name:l.account_name||"",party_id:l.party_id||null,ledger_id:l.ledger_id||null,
   debit:r2(num(l.debit)),credit:r2(num(l.credit))}));
 }
 function partyBalance(p,upto){
@@ -5525,6 +5538,388 @@ function vVoucherList(type){
 }
 
 
+/* ============================================================
+   LEDGER MASTER / CHART OF ACCOUNTS (Masters)
+   Standard ledgers (Account Name + Type + Payment Reconciliation,
+   like Zoho/Odoo chart of accounts) + user-created ledgers with
+   opening balance Dr/Cr. Table erp_ledgers
+   (schema-ledger-master.sql). On first load, if the table exists
+   and is empty, the standard chart below is seeded for this user.
+
+   HOW EACH LEDGER AFFECTS THE BOOKS (counted exactly once):
+   - SYSTEM ledgers (system_key set: Cash, Bank, Capital Account,
+     Debtors, Creditors, GST Payable/Receivable, Salary Payable,
+     Sales, Purchases, Inventories) show the balance the app
+     already computes from invoices/vouchers/parties/stock/salary
+     posting. Their opening_balance is NOT added again (opening
+     cash/bank/capital/loans/stock live in Settings; party opening
+     balances live on Customers/Suppliers) — no double count.
+   - NORMAL ledgers: balance = opening (Dr/Cr) + journal lines
+     tagged with this ledger (ledger_id; old free-text journal
+     lines also match by exact account name). Asset types
+     (Current/Fixed Assets, Bank and Cash, Receivable) show on
+     the Assets side of the Balance Sheet; liability/equity types
+     (Current Liabilities, Payable, Loans, Duties & Taxes, Equity)
+     on the Liabilities side. Income/Expense ledger journal
+     movement hits P&L in the period (opening balance of a P&L
+     ledger is a brought-forward figure: it shows in the ledger
+     statement / Trial Balance, not again in a period P&L).
+   - Journal movement already counted elsewhere is excluded from
+     the ledger's Balance Sheet contribution: Cash/Bank lines
+     (Cash/Bank Book), Capital/Loan-name lines (Capital/Loans
+     rows), GST lines (Duties & Taxes), party lines (party
+     balance), Expense/Income lines (current-period P&L row).
+     For those ledgers only the OPENING balance is added, so a
+     second bank account / extra capital / GST opening entered
+     as a ledger opening still reaches the Balance Sheet once.
+   - Payment Reconciliation is a flag only (like the screenshots):
+     it marks ledgers whose payments should be reconciled; it
+     does not change any total. Reconciliation matching itself
+     is not implemented yet.
+   ============================================================ */
+const LEDGER_TYPES=["Current Assets","Fixed Assets","Bank and Cash","Receivable",
+ "Current Liabilities","Payable","Loans (Liability)","Duties & Taxes","Equity",
+ "Income","Other Income","Direct Expenses","Expenses"];
+const LEDGER_ASSET_TYPES=["Current Assets","Fixed Assets","Bank and Cash","Receivable"];
+const LEDGER_PL_TYPES=["Income","Other Income","Direct Expenses","Expenses"];
+function ledgerIsAssetType(t){return LEDGER_ASSET_TYPES.includes(t)}
+function ledgerIsPlType(t){return LEDGER_PL_TYPES.includes(t)}
+function ledgerDefaultDrCr(t){return (ledgerIsAssetType(t)||t==="Expenses"||t==="Direct Expenses")?"Dr":"Cr"}
+/* [name, type, system_key, payment_reconciliation] — screenshots +
+   common Indian ledgers. */
+const LEDGER_SEED=[
+ ["Cash","Bank and Cash","cash",0],["Bank","Bank and Cash","bank",1],
+ ["Petty Cash","Bank and Cash","",0],
+ ["Capital Account","Equity","capital",0],
+ ["Reserve And Surplus Account","Equity","",0],["Owner Drawings","Equity","",0],
+ ["Sales","Income","sales",0],["Local Sales","Income","",0],
+ ["Local Services","Income","",0],["Retail Sales","Income","",0],
+ ["Export Sales","Income","",0],["Export Services","Income","",0],
+ ["Interest Revenues","Income","",0],["Round off Income","Income","",0],
+ ["Write off Income","Income","",0],
+ ["Foreign Exchange Profit","Other Income","",0],
+ ["Gain on Sale of Assets","Other Income","",0],
+ ["Discount Received","Other Income","",0],["Commission Income","Other Income","",0],
+ ["Purchases","Direct Expenses","purchases",0],
+ ["Labour Charges","Direct Expenses","",0],["Freight / Transport","Direct Expenses","",0],
+ ["Loading / Unloading","Direct Expenses","",0],
+ ["Salary Expense","Expenses","",0],["Wages","Expenses","",0],
+ ["Rent Expense","Expenses","",0],["Electricity Charges","Expenses","",0],
+ ["Telephone / Internet","Expenses","",0],["Office Expenses","Expenses","",0],
+ ["Travel Expense","Expenses","",0],["Fuel Expense","Expenses","",0],
+ ["Repairs & Maintenance","Expenses","",0],["Depreciation","Expenses","",0],
+ ["Bank Charges","Expenses","",0],["Interest Expense","Expenses","",0],
+ ["Discount Allowed","Expenses","",0],["Professional Fees","Expenses","",0],
+ ["Advertisement Expense","Expenses","",0],["Insurance Expense","Expenses","",0],
+ ["Printing & Stationery","Expenses","",0],["Food & Refreshment","Expenses","",0],
+ ["Cash Difference Loss","Expenses","",1],
+ ["Debtors","Receivable","debtors",1],["Debtors (PoS)","Receivable","",1],
+ ["Tax Current Account - Receivable","Receivable","",1],
+ ["Bank Suspense Account","Current Assets","",0],
+ ["Outstanding Receipts","Current Assets","",1],
+ ["Outstanding Payments","Current Assets","",1],
+ ["Funds in Transit","Current Assets","",1],
+ ["Cash Difference Gain","Other Income","",1],
+ ["CESS Receivable","Current Assets","",0],["CGST Receivable","Current Assets","",0],
+ ["Deferred Expenses","Current Assets","",0],["Deposit Account","Current Assets","",0],
+ ["IGST Paid on SEZ/Export Sales","Current Assets","",0],
+ ["IGST Receivable","Current Assets","",0],
+ ["IGST SEZ/Export Control Account (asset)","Current Assets","",0],
+ ["Inventories","Current Assets","inventories",0],
+ ["Prepaid Insurance","Current Assets","",0],
+ ["Reverse Charge GST on Purchase","Current Assets","",0],
+ ["SGST Receivable","Current Assets","",0],["TCS Receivable","Current Assets","",0],
+ ["TDS (Withholding Control)","Current Assets","",0],
+ ["TDS Receivable","Current Assets","",0],["Tax Receivable","Current Assets","",0],
+ ["GST Receivable","Current Assets","gst_receivable",0],
+ ["Advance to Suppliers","Current Assets","",0],
+ ["Air Conditioner","Fixed Assets","",0],["Buildings","Fixed Assets","",0],
+ ["Computer/Laptops (Assets)","Fixed Assets","",0],["Equipment","Fixed Assets","",0],
+ ["Furniture","Fixed Assets","",0],["Investments","Fixed Assets","",0],
+ ["Land","Fixed Assets","",0],["Misc Assets","Fixed Assets","",0],
+ ["Vehicle","Fixed Assets","",0],["Plant & Machinery","Fixed Assets","",0],
+ ["Deferred Income","Current Liabilities","",0],
+ ["ESIC - Employee Payable","Current Liabilities","",0],
+ ["ESIC - Employer Payable","Current Liabilities","",0],
+ ["GST RCM Control Account","Current Liabilities","",0],
+ ["Gratuity Control","Current Liabilities","",0],
+ ["CGST Payable","Duties & Taxes","",0],["SGST Payable","Current Liabilities","",0],
+ ["IGST Payable","Current Liabilities","",0],
+ ["IGST Payable - Export","Current Liabilities","",0],
+ ["IGST SEZ/Export Control Account (liability)","Current Liabilities","",0],
+ ["GST Payable","Duties & Taxes","gst_payable",0],
+ ["Interest Payable","Current Liabilities","",0],
+ ["LWF - Employee Payable","Current Liabilities","",0],
+ ["LWF - Employer Payable","Current Liabilities","",0],
+ ["Medical Insurance Payable","Current Liabilities","",0],
+ ["Notes Payable","Current Liabilities","",0],
+ ["Professional Tax Payable","Current Liabilities","",0],
+ ["Provident fund - Employee Payable","Current Liabilities","",0],
+ ["Provident fund - Employer Payable","Current Liabilities","",0],
+ ["Salary Exp Payable","Current Liabilities","salary_payable",1],
+ ["Wages Payable","Current Liabilities","",0],
+ ["TCS Collected","Current Liabilities","",0],
+ ["TDS - Employee Payable","Current Liabilities","",0],
+ ["TDS Deducted","Current Liabilities","",0],["TDS Payable","Current Liabilities","",0],
+ ["Tax Payable","Current Liabilities","",0],
+ ["Advance from Customers","Current Liabilities","",0],
+ ["Creditors","Payable","creditors",1],
+ ["Employee Reimbursement Expense","Payable","",0],
+ ["Tax Current Account - Payable","Payable","",1],
+ ["Secured Loan Account","Current Liabilities","",0],
+ ["Unsecured Loan Account","Current Liabilities","",0],
+ ["Bank Loan","Loans (Liability)","",0],["Owner Loan","Loans (Liability)","",0],
+ ["Suspense Account","Current Liabilities","",0]];
+function ledgerById(id){return ledgers.find(l=>l.id===id)||null}
+function ledgerIsActive(l){return !l||l.is_active!==false}
+/* Signed opening in the ledger's natural direction:
+   asset/expense Dr +, liability/equity/income Cr +. */
+function ledgerOpeningSigned(l){
+ const a=num(l.opening_balance),dr=(l.opening_dr_cr||ledgerDefaultDrCr(l.account_type))==="Dr";
+ const naturalDr=ledgerIsAssetType(l.account_type)||l.account_type==="Expenses"||l.account_type==="Direct Expenses";
+ return r2(dr===naturalDr?a:-a)}
+function journalLineMatchesLedger(line,l){
+ if(line.ledger_id)return line.ledger_id===l.id;
+ return normItemName(line.account_name)===normItemName(l.name)}
+function ledgerJournalNet(l,from,upto,excludeCounted){
+ /* Net in natural direction. excludeCounted: skip movement the
+    books already count elsewhere (see header comment). */
+ const naturalDr=ledgerIsAssetType(l.account_type)||l.account_type==="Expenses"||l.account_type==="Direct Expenses";
+ let net=0;
+ journals.forEach(j=>{
+  if(from&&j.date<from)return;if(upto&&j.date>upto)return;
+  journalLines(j).forEach(line=>{
+   if(!journalLineMatchesLedger(line,l))return;
+   if(excludeCounted&&(
+     ["cash","bank","capital","gst","expense","income"].includes(line.account_type)
+     ||line.party_id
+     ||/capital|owner|loan|borrow|suspense/i.test(line.account_name||"")
+     ||/capital|owner|loan|borrow|suspense/i.test(l.name||"")))return;
+   net+=naturalDr?(line.debit-line.credit):(line.credit-line.debit)})});
+ return r2(net)}
+function ledgerSystemBalance(l,upto){
+ const rp=receivablePayable(upto),gstNet=gstNetAsOn(upto);
+ switch(l.system_key){
+  case "cash":return accountBalance("cash",upto);
+  case "bank":return accountBalance("bank",upto);
+  case "capital":return capitalBalance(upto);
+  case "debtors":return rp.rec;
+  case "creditors":return rp.pay;
+  case "gst_payable":return Math.max(0,gstNet);
+  case "gst_receivable":return Math.max(0,-gstNet);
+  case "salary_payable":return salaryPayableAsOn(upto);
+  case "inventories":return stockValueAdj(upto);
+  case "sales":return r2(invoices.filter(i=>i.type==="sales"&&(!upto||i.date<=upto))
+    .reduce((t,i)=>t+num(i.taxable),0)-creditNoteSums(null,upto,"credit").taxable);
+  case "purchases":return r2(invoices.filter(i=>i.type==="purchase"&&(!upto||i.date<=upto))
+    .reduce((t,i)=>t+num(i.taxable),0)-debitNoteSumsSafe(upto));
+  default:return null}}
+function debitNoteSumsSafe(upto){return creditNoteSums(null,upto,"debit").taxable}
+/* Display balance (natural direction, can be negative). */
+function ledgerBalance(l,upto){
+ if(l.system_key){const v=ledgerSystemBalance(l,upto);if(v!=null)return r2(v)}
+ return r2(ledgerOpeningSigned(l)+ledgerJournalNet(l,null,upto,false))}
+/* Amount this ledger adds to the Balance Sheet (natural
+   direction), excluding anything already counted elsewhere.
+   P&L ledgers add 0 (period movement is in Current Period P&L;
+   opening is absorbed by Difference in opening balances). */
+function ledgerBsContribution(l,upto){
+ if(l.system_key||ledgerIsPlType(l.account_type))return 0;
+ return r2(ledgerOpeningSigned(l)+ledgerJournalNet(l,null,upto,true))}
+/* Grouped BS additions: {assets, liabilities, byType:{}} */
+function ledgerBsTotals(upto){
+ let assets=0,liabilities=0;const byType={};
+ ledgers.forEach(l=>{
+  const v=ledgerBsContribution(l,upto);if(!v)return;
+  byType[l.account_type]=r2((byType[l.account_type]||0)+v);
+  if(ledgerIsAssetType(l.account_type))assets=r2(assets+v);
+  else liabilities=r2(liabilities+v)});
+ return{assets,liabilities,byType}}
+function ledgerErrorHtml(){
+ if(!ledgerError)return"";
+ return `<div class="card" style="border-top:4px solid var(--gold)"><h3>⚠ One-time setup needed for Ledger Master</h3>
+ <p class="muted" style="font-size:14px;line-height:1.7">The ledger table is not in Supabase yet, so ledgers cannot save.
+ Open your Supabase project → <b>SQL Editor</b> → paste and run <b>schema-ledger-master.sql</b> (in the app folder / zip), then refresh this page.
+ Standard ledgers will then be created automatically. Everything else keeps working.</p>
+ <p class="muted">Details: ${esc(ledgerError)}</p></div>`}
+function ledgerJournalType(l){
+ if(!l)return"other";
+ if(l.system_key==="cash")return"cash";
+ if(l.system_key==="bank")return"bank";
+ if(l.system_key==="capital")return"capital";
+ if(l.system_key==="gst_payable"||l.system_key==="gst_receivable")return"gst";
+ if(l.account_type==="Bank and Cash")return/cash/i.test(l.name)?"cash":"bank";
+ if(l.account_type==="Equity"&&/capital|owner/i.test(l.name))return"capital";
+ if(l.account_type==="Duties & Taxes"||/gst/i.test(l.name))return"gst";
+ if(l.account_type==="Income"||l.account_type==="Other Income")return"income";
+ if(l.account_type==="Expenses"||l.account_type==="Direct Expenses")return"expense";
+ return"other"}
+function vLedgers(){
+ const ed=ledgerById(editLedgerId)||{};
+ const groups=LEDGER_TYPES.map(t=>[t,ledgers.filter(l=>l.account_type===t)
+   .sort((a,b)=>a.name.localeCompare(b.name))]).filter(([,rows])=>rows.length);
+ const other=ledgers.filter(l=>!LEDGER_TYPES.includes(l.account_type));
+ if(other.length)groups.push(["Other",other]);
+ const typeOpts=LEDGER_TYPES.map(t=>`<option value="${esc(t)}" ${t===(ed.account_type||"Current Assets")?"selected":""}>${esc(t)}</option>`).join("");
+ return ledgerErrorHtml()+`<div class="card"><h3>${ed.id?"Edit":"Create"} Ledger</h3>
+ <div class="grid">
+  <div><label>Ledger Name *</label><input id="lgName" value="${esc(ed.name||"")}" placeholder="e.g. Rent Expense, Bank Loan"></div>
+  <div><label>Account Type / Group</label><select id="lgType">${typeOpts}</select></div>
+  <div><label>Opening Balance ₹</label><input id="lgOpen" type="number" step="any" min="0" value="${ed.opening_balance??0}" ${ed.system_key?"disabled":""}></div>
+  <div><label>Opening Dr / Cr</label><select id="lgOpenType" ${ed.system_key?"disabled":""}>
+   <option value="Dr" ${(ed.opening_dr_cr||"Dr")==="Dr"?"selected":""}>Dr</option>
+   <option value="Cr" ${ed.opening_dr_cr==="Cr"?"selected":""}>Cr</option></select></div>
+  <div><label>Payment Reconciliation</label><select id="lgRecon">
+   <option value="0" ${!ed.payment_reconciliation?"selected":""}>Off</option>
+   <option value="1" ${ed.payment_reconciliation?"selected":""}>On</option></select></div>
+ </div>
+ ${ed.system_key?`<p class="shareNote">System ledger aanu — balance app automatic calculate cheyyum (invoices / vouchers / parties / stock / salary posting-il ninnu). Opening balance ivide koduthaal double count aavum, athu kondu opening Cash/Bank/Capital/Loans/Stock <b>Settings</b>-ilum party opening <b>Customers/Suppliers</b>-ilum aanu kodukkendathu.</p>`:""}
+ <div class="rowBtns"><button onclick="saveLedger(this)">💾 Save Ledger</button>
+ ${ed.id?`<button class="ghost" onclick="editLedgerId='';render()">Cancel edit</button>`:""}</div>
+ <p class="shareNote">Ledger create cheythaal: <b>Journal Entry</b>-il account aayi select cheyyam · opening balance + journal movement <b>Balance Sheet</b>-il type anusarichu varum (Asset types Assets side, Liability/Equity types Liabilities side) · Income/Expense ledger journal movement <b>P&amp;L</b>-il varum · <b>Ledger Statement</b> + <b>Trial Balance</b>-il kaanam. System ledgers (Cash, Bank, Capital, Debtors, Creditors, GST, Salary Payable, Sales, Purchases, Inventories) automatic balance aanu, double count illa.</p></div>
+ <div class="card"><h3>Chart of Accounts (${ledgers.length} ledgers)</h3>
+ ${searchBox("Search ledger, type…")}
+ ${groups.length?groups.map(([t,rows])=>`<h4>${esc(t)} (${rows.length})</h4>
+  <div class="scroll"><table><thead><tr><th>Account Name</th><th>Type</th>
+  <th class="right">Opening</th><th class="right">Balance</th>
+  <th>Payment Reconciliation</th><th></th></tr></thead><tbody>
+  ${rows.map(l=>{const b=ledgerBalance(l);return`<tr data-search="${esc((l.name+" "+l.account_type+" "+(l.system_key?"system":"")).toLowerCase())}">
+   <td><b>${esc(l.name)}</b>${l.system_key?` <span class="pill paid">System</span>`:""}${ledgerIsActive(l)?"":` <span class="pill unpaid">Inactive</span>`}</td>
+   <td>${esc(l.account_type)}</td>
+   <td class="right">${l.system_key?`<span class="muted">auto</span>`:money(l.opening_balance)+" "+esc(l.opening_dr_cr||"Dr")}</td>
+   <td class="right"><b>${money(Math.abs(b))}</b> <span class="pill ${b>=0?"dr":"cr"}">${b>=0?(ledgerIsAssetType(l.account_type)||ledgerIsPlType(l.account_type)&&l.account_type.includes("Expense")?"Dr":"Cr"):(ledgerIsAssetType(l.account_type)?"Cr":"Dr")}</span></td>
+   <td>${l.payment_reconciliation?`<span class="pill paid">On</span>`:`<span class="muted">Off</span>`}</td>
+   <td style="white-space:nowrap"><button class="small ghost" onclick="openLedgerStatement('${l.id}')">Statement</button>
+   <button class="small ghost" onclick="editLedgerId='${l.id}';render();window.scrollTo({top:0})">Edit</button>
+   ${ledgerIsActive(l)
+     ?`<button class="small ghost" onclick="setLedgerActive('${l.id}',false)">Deactivate</button>`
+     :`<button class="small ghost" onclick="setLedgerActive('${l.id}',true)">Reactivate</button>`}
+   <button class="small danger" onclick="deleteLedger('${l.id}')">Delete</button></td></tr>`}).join("")}
+  </tbody></table></div>`).join("")
+ :`<div class="emptyState"><div class="emptyTitle">No ledgers yet</div>
+   <p class="muted">${ledgerError?"Aadyam schema-ledger-master.sql Supabase-il run cheyyu, pinne refresh cheyyu — standard chart of accounts automatic create aavum.":"Create the first ledger with the form above."}</p></div>`}
+ </div>`}
+async function saveLedger(btn){if(!auRequireEdit())return;
+ if(ledgerError)return msg("Aadyam Supabase SQL Editor-il schema-ledger-master.sql run cheyyu, pinne page refresh cheyyu.");
+ const ed=ledgerById(editLedgerId);
+ const payload={name:$("lgName").value.trim(),account_type:$("lgType").value,
+  opening_balance:ed&&ed.system_key?num(ed.opening_balance):num($("lgOpen").value),
+  opening_dr_cr:ed&&ed.system_key?(ed.opening_dr_cr||"Dr"):$("lgOpenType").value,
+  payment_reconciliation:$("lgRecon").value==="1"};
+ if(!payload.name)return msg("Ledger name type cheyyu.");
+ if(ledgers.some(l=>l.id!==editLedgerId&&normItemName(l.name)===normItemName(payload.name)))
+  return msg("Ee peru ulla ledger already und — vere peru kodukku.");
+ btn.disabled=true;
+ const res=editLedgerId?await sb.from("erp_ledgers").update(payload).eq("id",editLedgerId)
+                       :await sb.from("erp_ledgers").insert(payload);
+ if(res.error){btn.disabled=false;return msg(res.error.message)}
+ await logAudit(editLedgerId?"edit":"create","ledger",editLedgerId||null,payload.name,
+  (editLedgerId?"Edited":"Created")+" ledger "+payload.name+" ("+payload.account_type+")",payload.opening_balance);
+ editLedgerId="";msg(payload.name+" saved ✅",1);await reload()}
+async function setLedgerActive(id,active){if(!auRequireEdit())return;
+ const l=ledgerById(id);if(!l)return;
+ if(!active&&!confirm(l.name+" deactivate cheyyano?\n\nPast journal entries, statement, balance delete aavilla; puthiya journal select-il ee ledger varilla."))return;
+ const{error}=await sb.from("erp_ledgers").update({is_active:active}).eq("id",id);
+ if(error)return msg(error.message);
+ msg(l.name+(active?" Active aayi ✅":" inactive aayi ✅ Past records safe aanu."),1);await reload()}
+function ledgerHasJournal(id){
+ const l=ledgerById(id);if(!l)return false;
+ return journals.some(j=>journalLines(j).some(line=>journalLineMatchesLedger(line,l)))}
+async function deleteLedger(id){if(!auRequireEdit())return;
+ const l=ledgerById(id);if(!l)return;
+ if(l.system_key)return msg("System ledger delete cheyyan pattilla — venda enkil Deactivate cheyyu.");
+ if(ledgerHasJournal(id)){
+  if(confirm(l.name+"-inu journal entries und — hard delete blocked aanu. Pakaram Deactivate cheyyano?"))
+   return setLedgerActive(id,false);
+  return}
+ if(!confirm("Delete "+l.name+"? Journal entries onnum illa."))return;
+ const{error}=await sb.from("erp_ledgers").delete().eq("id",id);
+ if(error)return msg(error.message);
+ await logAudit("delete","ledger",id,l.name,"Deleted ledger "+l.name,null);
+ msg("Deleted ✅",1);await reload()}
+function openLedgerStatement(id){navPush("ledgerStatement");ledgerStmtId=id;tab="ledgerStatement";render();window.scrollTo({top:0})}
+function vLedgerStatement(){
+ const l=ledgerById(ledgerStmtId)||ledgers[0];
+ if(!l)return emptyState("No ledgers yet","Ledger Master-il ledger create cheyyu.",
+  `<button onclick="go('ledgers')">Ledger Master</button>`);
+ const{from,to}=repRange();
+ const naturalDr=ledgerIsAssetType(l.account_type)||l.account_type==="Expenses"||l.account_type==="Direct Expenses";
+ const rows=[];
+ journals.forEach(j=>journalLines(j).forEach(line=>{
+  if(!journalLineMatchesLedger(line,l))return;
+  rows.push({date:j.date,created:j.created_at,
+   desc:"Journal — "+(j.narration||"Entry")+(line.party_id?" · "+partyName(line.party_id):""),
+   debit:line.debit,credit:line.credit})}));
+ rows.sort((a,b)=>(a.date||"").localeCompare(b.date||"")||String(a.created||"").localeCompare(String(b.created||"")));
+ let run;
+ if(l.system_key){
+  run=ledgerBalance(l,addDaysStr(from,-1));
+ }else{
+  run=r2(ledgerOpeningSigned(l)+rows.filter(r=>r.date<from)
+   .reduce((t,r)=>t+(naturalDr?(r.debit-r.credit):(r.credit-r.debit)),0));}
+ const openingRun=run;
+ const inRows=rows.filter(r=>r.date>=from&&r.date<=to);
+ const body=inRows.map(r=>{
+  run=r2(run+(naturalDr?(r.debit-r.credit):(r.credit-r.debit)));
+  return`<tr><td style="white-space:nowrap">${fmtDate(r.date)}</td><td>${esc(r.desc)}</td>
+   <td class="right">${r.debit?money(r.debit):"—"}</td>
+   <td class="right">${r.credit?money(r.credit):"—"}</td>
+   <td class="right"><b>${money(Math.abs(run))} ${run>=0?(naturalDr?"Dr":"Cr"):(naturalDr?"Cr":"Dr")}</b></td></tr>`}).join("");
+ const closing=l.system_key?ledgerBalance(l,to):run;
+ const inner=`<p class="words"><span>Type:</span> <b>${esc(l.account_type)}</b>
+  ${l.system_key?` · <span class="pill paid">System ledger — automatic balance</span>`:` · <span>Opening:</span> <b>${money(l.opening_balance)} ${esc(l.opening_dr_cr||"Dr")}</b>`}
+  · <span>Payment Reconciliation:</span> <b>${l.payment_reconciliation?"On":"Off"}</b></p>
+  ${l.system_key?`<p class="muted">System ledger balance invoices/vouchers/parties/stock-il ninnu automatic aanu; thazhe kaanunnathu ee ledger-ilekku tag cheytha journal lines mathram aanu, athu kondu running balance journal lines vechu mathram full aavilla. Closing balance automatic figure aanu.</p>`:""}
+  <div class="scroll"><table><thead><tr><th>Date</th><th>Particulars</th>
+  <th class="right">Debit</th><th class="right">Credit</th><th class="right">Balance</th></tr></thead>
+  <tbody><tr><td style="white-space:nowrap">${fmtDate(from)}</td>
+   <td><b>Opening balance brought forward</b></td><td class="right">—</td><td class="right">—</td>
+   <td class="right"><b>${money(Math.abs(openingRun))} ${openingRun>=0?(naturalDr?"Dr":"Cr"):(naturalDr?"Cr":"Dr")}</b></td></tr>
+  ${body||`<tr><td colspan="5" class="muted center" style="padding:26px">No journal entries in ${repLabel()}.</td></tr>`}</tbody>
+  <tfoot><tr class="tot"><td colspan="4">Closing Balance — ${esc(l.name)}</td>
+   <td class="right">${money(Math.abs(closing))} ${closing>=0?(naturalDr?"Dr":"Cr"):(naturalDr?"Cr":"Dr")}</td></tr></tfoot></table></div>`;
+ return reportShell(l.name+" — Ledger Statement",repLabel()+" · "+l.account_type,inner,
+  l.name+" — Ledger Statement — "+repLabel()+"\nClosing Balance: "+money(Math.abs(closing)))}
+function vTrialBalance(){
+ const{to}=repRange();
+ /* Ledger trial balance: every ledger's opening + journal
+    movement. System ledgers show their journal-side balance here
+    (opening auto), NOT the computed invoice/party balance, so
+    Debit = Credit whenever opening balances balance. Invoices,
+    vouchers and party balances live outside the journal, so this
+    is a ledger trial balance, not a full double-entry TB. */
+ let td=0,tc=0;
+ const rows=ledgers.filter(l=>ledgerIsActive(l)||ledgerBalance(l,to)!==0)
+  .slice().sort((a,b)=>a.account_type.localeCompare(b.account_type)||a.name.localeCompare(b.name))
+  .map(l=>{
+   const naturalDr=ledgerIsAssetType(l.account_type)||l.account_type==="Expenses"||l.account_type==="Direct Expenses";
+   const bal=l.system_key
+     ?r2(ledgerJournalNet(l,null,to,false))
+     :ledgerBalance(l,to);
+   const dr=bal===0?0:(bal>0)===naturalDr?Math.abs(bal):0;
+   const cr=bal===0?0:(bal>0)===naturalDr?0:Math.abs(bal);
+   td=r2(td+dr);tc=r2(tc+cr);
+   return{l,dr,cr}}).filter(r=>r.dr||r.cr);
+ const diff=r2(td-tc);
+ const inner=`<p class="muted">Ledger opening balances + journal entries vechulla trial balance aanu (as on ${fmtDate(to)}).
+  Sales/Purchase invoices, vouchers, party balances journal-inu purathaanu — ava Balance Sheet / P&amp;L-il aanu varunnathu.
+  Opening balances balance aanel Debit = Credit aavum; difference undenkil opening entry balance cheyyanam.</p>
+  <div class="scroll"><table><thead><tr><th>Account Name</th><th>Type</th>
+  <th class="right">Debit</th><th class="right">Credit</th></tr></thead><tbody>
+  ${rows.map(r=>`<tr><td><b>${esc(r.l.name)}</b>${r.l.system_key?` <span class="pill paid">System</span>`:""}</td>
+   <td>${esc(r.l.account_type)}</td>
+   <td class="right">${r.dr?money(r.dr):"—"}</td>
+   <td class="right">${r.cr?money(r.cr):"—"}</td></tr>`).join("")
+   ||`<tr><td colspan="4" class="muted center" style="padding:26px">No ledger balances yet.</td></tr>`}
+  </tbody><tfoot><tr class="tot"><td colspan="2">Total</td>
+   <td class="right">${money(td)}</td><td class="right">${money(tc)}</td></tr>
+  ${diff?`<tr><td colspan="2"><b>Difference (opening imbalance)</b></td>
+   <td class="right"><b>${diff<0?money(-diff):"—"}</b></td>
+   <td class="right"><b>${diff>0?money(diff):"—"}</b></td></tr>`:""}</tfoot></table></div>`;
+ return reportShell("Trial Balance (Ledger)","as on "+fmtDate(to),inner,
+  "Trial Balance (Ledger) — as on "+fmtDate(to)+"\nTotal Debit: "+money(td)
+  +"\nTotal Credit: "+money(tc)+(diff?"\nDifference: "+money(Math.abs(diff)):"\nBalanced ✅"))}
+
 /* ---------- JOURNAL ENTRIES ----------
    Lines: {account_type, account_name, party_id, debit, credit}.
    Total Debit must equal Total Credit. Effects (counted once):
@@ -5547,7 +5942,7 @@ function journalErrorHtml(){
  Everything else in DEPTO ERP keeps working as before.</p>
  <p class="muted">Details: ${esc(journalError)}</p></div>`;
 }
-function blankJournalLine(){return{account_type:"expense",account_name:"",party_id:"",debit:"",credit:""}}
+function blankJournalLine(){return{account_type:"expense",account_name:"",party_id:"",ledger_id:"",debit:"",credit:""}}
 function startJournal(existing){
  journalForm=existing?{id:existing.id,date:existing.date,narration:existing.narration||"",
    lines:journalLines(existing).map(l=>({...l,party_id:l.party_id||""}))}
@@ -5557,9 +5952,13 @@ function startJournal(existing){
 function readJournalForm(){
  if(!$("jDate")||!journalForm)return;
  journalForm.date=$("jDate").value;journalForm.narration=$("jNarration").value;
- journalForm.lines=journalForm.lines.map((l,i)=>({
-  account_type:$("jType"+i).value,account_name:$("jName"+i).value.trim(),
-  party_id:$("jParty"+i).value,debit:$("jDebit"+i).value,credit:$("jCredit"+i).value}));
+ journalForm.lines=journalForm.lines.map((l,i)=>{
+  const lgEl=$("jLedger"+i),ledger_id=lgEl?lgEl.value:(l.ledger_id||"");
+  const lg=ledgerById(ledger_id);
+  return{account_type:lg?ledgerJournalType(lg):$("jType"+i).value,
+  account_name:lg?lg.name:$("jName"+i).value.trim(),
+  party_id:$("jParty"+i).value,ledger_id,
+  debit:$("jDebit"+i).value,credit:$("jCredit"+i).value}});
 }
 function journalTotals(){
  const lines=journalForm?journalForm.lines:[];
@@ -5578,6 +5977,10 @@ function refreshJournalTotals(){
 function addJournalLine(){readJournalForm();journalForm.lines.push(blankJournalLine());render()}
 function removeJournalLine(i){readJournalForm();journalForm.lines.splice(i,1);
  if(journalForm.lines.length<2)journalForm.lines.push(blankJournalLine());render()}
+function onJournalLedger(i){
+ readJournalForm();const l=journalForm.lines[i];const lg=ledgerById(l.ledger_id);
+ if(lg){l.account_type=ledgerJournalType(lg);l.account_name=lg.name}
+ render()}
 function onJournalType(i){
  readJournalForm();const l=journalForm.lines[i];
  const preset={cash:"Cash",bank:"Bank",capital:"Capital",gst:"GST Payable"}[l.account_type];
@@ -5596,10 +5999,14 @@ function journalFormHtml(){
  </div>
  <h4>Debit / Credit Lines</h4>
  ${journalForm.lines.map((l,i)=>`<div class="invRow">
-   <div><label>Account Type</label><select id="jType${i}" onchange="onJournalType(${i})">
+   <div class="wide"><label>Ledger (Chart of Accounts)</label><select id="jLedger${i}" onchange="onJournalLedger(${i})">
+    <option value="">— No ledger (free text) —</option>
+    ${LEDGER_TYPES.map(t=>{const rows=ledgers.filter(x=>x.account_type===t&&(ledgerIsActive(x)||x.id===l.ledger_id)&&!["sales","purchases","inventories","debtors","creditors","salary_payable"].includes(x.system_key));return rows.length?`<optgroup label="${esc(t)}">${rows.map(x=>`<option value="${x.id}" ${x.id===l.ledger_id?"selected":""}>${esc(x.name)}</option>`).join("")}</optgroup>`:""}).join("")}
+    </select></div>
+   <div><label>Account Type</label><select id="jType${i}" onchange="onJournalType(${i})" ${l.ledger_id?"disabled":""}>
     ${JOURNAL_ACCOUNTS.map(([v,t])=>`<option value="${v}" ${v===l.account_type?"selected":""}>${t}</option>`).join("")}</select></div>
    <div class="wide"><label>Account Name</label>
-    <input id="jName${i}" value="${esc(l.account_name)}" placeholder="e.g. Rent, Capital, GST Payable"></div>
+    <input id="jName${i}" value="${esc(l.account_name)}" placeholder="e.g. Rent, Capital, GST Payable" ${l.ledger_id?"disabled":""}></div>
    <div><label>Party (Customer/Supplier)</label><select id="jParty${i}">${partyOpts(l.party_id)}</select></div>
    <div><label>Debit ₹</label><input id="jDebit${i}" type="number" step="any" min="0" value="${l.debit||""}" oninput="refreshJournalTotals()"></div>
    <div><label>Credit ₹</label><input id="jCredit${i}" type="number" step="any" min="0" value="${l.credit||""}" oninput="refreshJournalTotals()"></div>
@@ -5613,7 +6020,8 @@ function journalFormHtml(){
  </div>
  <p class="shareNote">Total Debit = Total Credit aavanam. Cash/Bank, Customer/Supplier, Expense, Income, GST lines balances-ilum
  Day Book / P&amp;L / Balance Sheet-ilum automatic reflect aavum — oru thavana mathram count aavum.
- Invoice/bill/voucher vazhi already enter cheytha money journal-il veendum enter cheyyanda.</p>
+ Invoice/bill/voucher vazhi already enter cheytha money journal-il veendum enter cheyyanda.
+ Ledger select cheythaal aa ledger balance, Balance Sheet / P&amp;L type anusarichu update aavum (Masters → Ledger Master).</p>
  </div>`;
 }
 async function saveJournal(btn){if(!auRequireEdit())return;
@@ -5625,7 +6033,8 @@ async function saveJournal(btn){if(!auRequireEdit())return;
  const lines=journalForm.lines
   .map(l=>({account_type:l.account_type,
    account_name:l.account_name||(JOURNAL_ACCOUNTS.find(a=>a[0]===l.account_type)||[])[1]||"Other",
-   party_id:l.party_id||null,debit:r2(num(l.debit)),credit:r2(num(l.credit))}))
+   party_id:l.party_id||null,ledger_id:l.ledger_id||null,
+   debit:r2(num(l.debit)),credit:r2(num(l.credit))}))
   .filter(l=>l.debit>0||l.credit>0);
  if(lines.length<2)return msg("At least 2 lines (one Debit, one Credit) add cheyyu.");
  for(const l of lines){
@@ -6761,23 +7170,31 @@ function vBS(){
   if(a.disposal_date&&(a.status==="Sold"||a.status==="Scrapped")&&upto>=a.disposal_date)return;
   const c=CAT_NAME[a.category]||a.category||"Other";
   faByCat[c]=r2((faByCat[c]||0)+assetNBV(a,upto))});
- const faTotal=r2(Object.values(faByCat).reduce((t,v)=>t+v,0));
- const currentAssets=r2(stock+rp.rec+cash+bank+rp.suppAdv+gstCredit);
+ const faLedger=r2(ledgerBsTotals(upto).byType["Fixed Assets"]||0);
+ const faTotal=r2(Object.values(faByCat).reduce((t,v)=>t+v,0)+faLedger);
+ const lgBs=ledgerBsTotals(upto);
+ const lgCurrentAssets=r2(lgBs.assets-faLedger);
+ const lgEquity=r2(lgBs.byType["Equity"]||0);
+ const lgLoans=r2(lgBs.byType["Loans (Liability)"]||0);
+ const lgCurrentLiab=r2(lgBs.liabilities-lgEquity-lgLoans);
+ const currentAssets=r2(stock+rp.rec+cash+bank+rp.suppAdv+gstCredit+lgCurrentAssets);
  const totalAssets=r2(faTotal+currentAssets);
- const currentLiab=r2(gstPayable+rp.pay+rp.custAdv+salaryPayable);
+ const currentLiab=r2(gstPayable+rp.pay+rp.custAdv+salaryPayable+lgCurrentLiab);
  const plCurrent=periodStats(per.from,per.to).netProfit;
  /* Opening capital/loans (Settings) + journal Capital/Loan lines
     show on their own rows; whatever is still unexplained is the
     Tally-style "Difference in opening balances" plug, which
     shrinks as opening balances are entered. */
- const difference=r2(totalAssets-currentLiab-capital-loans-plCurrent);
+ const difference=r2(totalAssets-currentLiab-capital-(loans+lgLoans)-lgEquity-plCurrent);
  const left=[{l:"Capital Account",o:capital||null,b:1,drill:{tab:"ledgerDetail",kind:"capital"}},{l:"",cls:"gap"},
-  {l:"Loans (Liability)",o:loans||null,b:1,drill:{tab:"ledgerDetail",kind:"loan"}},{l:"",cls:"gap"},
+  {l:"Loans (Liability)",o:r2(loans+lgLoans)||null,b:1,drill:{tab:"ledgerDetail",kind:"loan"}},{l:"",cls:"gap"},
   {l:"Current Liabilities",o:currentLiab,b:1,drill:{tab:"ledgerDetail",kind:"currentLiab"}},
   {l:"Duties & Taxes",i:gstPayable||null,ind:1,drill:{tab:"gst"}},
   {l:"Sundry Creditors",i:rp.pay,ind:1,drill:{tab:"recpay",filter:"supplier"}}];
  if(salaryPayable)left.push({l:"Salary Payable",i:salaryPayable,ind:1,drill:{tab:"stTotalPayable"}});
  if(rp.custAdv)left.push({l:"Advance from Customers",i:rp.custAdv,ind:1,drill:{tab:"recpay",filter:"customer"}});
+ if(lgCurrentLiab)left.push({l:"Ledger Liabilities (Chart of Accounts)",i:lgCurrentLiab,ind:1,drill:{tab:"trialBalance"}});
+ if(lgEquity)left.push({l:"Ledger Equity / Reserves",i:lgEquity,ind:1,drill:{tab:"trialBalance"}});
  left.push({l:"",cls:"gap"},{l:"Suspense A/c",b:1,drill:{tab:"ledgerDetail",kind:"suspense"}},{l:"",cls:"gap"},
   {l:"Profit & Loss A/c",o:plCurrent,b:1,drill:{tab:"pl"}},
   {l:"Opening Balance",it:1,ind:1,drill:{tab:"pl"}},
@@ -6795,6 +7212,8 @@ function vBS(){
   {l:"Bank Accounts",i:bank,ind:1,drill:{tab:"bankbook"}}];
  if(rp.suppAdv)right.push({l:"Advance to Suppliers",i:rp.suppAdv,ind:1,drill:{tab:"recpay",filter:"supplier"}});
  if(gstCredit)right.push({l:"GST Input Credit",i:gstCredit,ind:1,drill:{tab:"gst"}});
+ if(lgCurrentAssets)right.push({l:"Ledger Assets (Chart of Accounts)",i:lgCurrentAssets,ind:1,drill:{tab:"trialBalance"}});
+ if(faLedger)right.splice(1,0,{l:"Ledger Fixed Assets",i:faLedger,ind:1,drill:{tab:"trialBalance"}});
  while(left.length<right.length)left.push({l:""});
  while(right.length<left.length)right.push({l:""});
  left.push({l:"Total",o:totalAssets,cls:"tot",drill:{tab:"daybook"}});
@@ -6808,7 +7227,7 @@ function vBS(){
   "\nSundry Debtors: "+money(rp.rec)+
   "\nCash-in-Hand: "+money(cash)+"\nBank Accounts: "+money(bank)+
   "\nCapital Account: "+money(capital)+
-  "\nLoans (Liability): "+money(loans)+
+  "\nLoans (Liability): "+money(r2(loans+lgLoans))+
   "\nCurrent Liabilities: "+money(currentLiab)+
   "\nSundry Creditors: "+money(rp.pay)+
   (salaryPayable?"\nSalary Payable: "+money(salaryPayable):"")+
@@ -6858,14 +7277,18 @@ function bsComponents(){
  const gstPayable=Math.max(0,gstNet),gstCredit=Math.max(0,-gstNet);
  const salaryPayable=salaryPayableAsOn(upto);
  const capital=capitalBalance(upto),loans=loansBalance(upto);
- const currentAssets=r2(stock+rp.rec+cash+bank+rp.suppAdv+gstCredit);
- const currentLiab=r2(gstPayable+rp.pay+rp.custAdv+salaryPayable);
- const totalAssets=r2(fa+currentAssets);
+ const lgBs=ledgerBsTotals(upto);
+ const lgFa=r2(lgBs.byType["Fixed Assets"]||0);
+ const lgEquity=r2(lgBs.byType["Equity"]||0);
+ const lgLoans=r2(lgBs.byType["Loans (Liability)"]||0);
+ const currentAssets=r2(stock+rp.rec+cash+bank+rp.suppAdv+gstCredit+lgBs.assets-lgFa);
+ const currentLiab=r2(gstPayable+rp.pay+rp.custAdv+salaryPayable+lgBs.liabilities-lgEquity-lgLoans);
+ const totalAssets=r2(fa+lgFa+currentAssets);
  const plCurrent=periodStats(per.from,per.to).netProfit;
  return{per,upto,rp,cash,bank,stock,fa,gstPayable,gstCredit,salaryPayable,
   capital,loans,currentAssets,
   currentLiab,totalAssets,plCurrent,
-  difference:r2(totalAssets-currentLiab-capital-loans-plCurrent)}}
+  difference:r2(totalAssets-currentLiab-capital-loans-lgLoans-lgEquity-plCurrent),lgBs}}
 function vLedgerDetail(){
  const kind=ledgerDetailKind||"capital";
  const titles={capital:"Capital Account — Detail",
@@ -7554,7 +7977,7 @@ const BK_TABLES=[["Parties","erp_parties"],["Items","erp_items"],
  ["Sales Orders","erp_sales_orders"],["Sales Order Items","erp_sales_order_items"],
  ["Sales Invoices","erp_invoices","sales"],["Purchase Bills","erp_invoices","purchase"],
  ["Invoice Items","erp_invoice_items"],["Vouchers","erp_vouchers"],
- ["Journal","erp_journal_entries"],["Stock Out","erp_stock_out"],["Assets","erp_assets"],["Projects","erp_projects"],
+ ["Journal","erp_journal_entries"],["Ledgers","erp_ledgers"],["Stock Out","erp_stock_out"],["Assets","erp_assets"],["Projects","erp_projects"],
  ["Credit Debit Notes","erp_credit_notes"],["Salary Postings","erp_salary_postings"],["Audit Log","erp_audit_log"],
  ["Staff","staff"],["Salary History","staff_salary_history"],["Attendance","attendance"],["Overtime","overtime"],
  ["Advances","advances"],["Salary Adjustments","adjustments"],["Payments","payments"],
