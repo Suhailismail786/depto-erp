@@ -406,6 +406,7 @@ tr:last-child td{border-bottom:0}
 .hidden{display:none!important}.muted{color:var(--muted);font-size:13px}.right{text-align:right}.center{text-align:center}
 .att select{width:60px;padding:6px 2px;text-align:center;font-weight:700;border-radius:8px}
 td.A{background:#ff0000!important}td.A select{background:#ff0000;color:#fff;font-weight:800;border-color:#ff0000}
+td.A.autoA{box-shadow:inset 0 0 0 3px #7a0000}td.dayCell.A.autoA{box-shadow:inset 0 0 0 2px #7a0000}
 td.P{background:#e7f3ea}td.H{background:#fff4d6}td.L{background:#e8eef7}td.WO{background:#f0f1ef;color:#8a958c}
 .ot input{width:60px;padding:6px 4px;text-align:center;border-radius:8px}
 .big{font-size:23px;font-weight:800;color:var(--green);letter-spacing:-.01em}
@@ -984,9 +985,31 @@ function showRecoveryScreen(){
  $("gateView").classList.add("hidden");$("appView").classList.add("hidden");
  $("menuBtn").classList.add("hidden");$("sectionName").classList.add("hidden");closeMenu();
  showAuthPanel("recovery")}
+let _bootedUserId=null,_lastBgRefresh=0;
+function bgRefresh(){
+ /* Returning to the app: refresh data in the background only.
+    Never hide the UI, never re-show intro/gate, and never re-render
+    over a form the user may be filling. */
+ const now=Date.now();
+ if(!_bootedUserId||now-_lastBgRefresh<120000)return;
+ if(/^(new|invoiceView|quotationView|salesOrderView|journalView|assetView|voucherForm)/.test(tab))return;
+ if(document.querySelector("#tabContent input:focus,#tabContent textarea:focus,#tabContent select:focus"))return;
+ _lastBgRefresh=now;loadAll().catch(()=>{})}
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")bgRefresh()});
+window.addEventListener("pageshow",e=>{if(e.persisted)bgRefresh()});
 sb.auth.onAuthStateChange(async(event,session)=>{
  if(event==="PASSWORD_RECOVERY")passwordRecovery=true;
  user=session?.user||null;
+ /* Supabase re-fires auth events (TOKEN_REFRESHED, duplicate
+    SIGNED_IN/INITIAL_SESSION) when returning from another
+    tab/app. If this user is already booted and the app/gate is
+    on screen, keep the existing UI instantly — do NOT hide it
+    and re-run the full load (that was the white-screen lag). */
+ if(user&&_bootedUserId===user.id&&!passwordRecovery&&
+    (!$("appView").classList.contains("hidden")||!$("gateView").classList.contains("hidden"))){
+  $("userEmail").textContent=user.email;$("drawerEmail").textContent=user.email;
+  bgRefresh();return}
+ if(!user)_bootedUserId=null;
  if(passwordRecovery){
   /* Recovery session: set-new-password screen first; intro and the
      User ID gate must not block it, and app data must not load yet. */
@@ -1000,6 +1023,7 @@ sb.auth.onAuthStateChange(async(event,session)=>{
   if(authLinkError){showAuthPanel("forgot");
    msg("Reset link expired / invalid aanu. Email enter cheythu puthiya reset link ayakkam.")}}
  if(user){$("userEmail").textContent=user.email;$("drawerEmail").textContent=user.email;
+  _bootedUserId=user.id;_lastBgRefresh=Date.now();
   $("appView").classList.add("hidden");$("menuBtn").classList.add("hidden");$("sectionName").classList.add("hidden");
   await loadAll();await auInit()}});
 
@@ -1228,10 +1252,82 @@ function render(){
    All staff state/functions are st-prefixed to avoid collisions
    with ERP globals. Section Month/Year selector drives the staff month.
    ============================================================ */
-let stStaffData=[],stAttData={},stOtData={},stAdvances=[],stAdjData={},stPayData={};
+let stStaffData=[],stAttData={},stAttBoundary={},stOtData={},stAdvances=[],stAdjData={},stPayData={};
 let stSettingsData={company_name:"DEPTO DESIGNS",working_days:30,hours_per_day:8,ot_multiplier:1.5};
 let stPayslipStaffId="",stStaffError="";
 function stMonthKey(){return curYear+"-"+String(curMonth+1).padStart(2,"0")}
+/* ---------- Salary history (effective-from month) ----------
+   staff.basic_salary alone would rewrite past months when a
+   raise is entered (Dec 30000 -> Jan 35000 must keep December
+   at 30000). staff_salary_history rows carry the Basic from an
+   effective month (YYYY-MM) onward; a month's salary uses the
+   latest row effective <= that month, else the earliest row,
+   else staff.basic_salary (fallback when the table is missing
+   or empty — run schema-salary-history.sql). The first change
+   also writes a 2000-01 baseline row with the OLD basic, so
+   every past month keeps the old salary. staff.basic_salary
+   is kept in sync with the LATEST history row for other
+   tools/backup. */
+let stSalHist={},stSalHistMissing=false;
+function stBasicForMonth(s,mk){mk=mk||stMonthKey();
+ const h=(s&&stSalHist[s.id])||[];
+ if(!h.length)return num(s&&s.basic_salary);
+ let best=null;for(const r of h){if(r.effective_month<=mk)best=r;else break}
+ return num((best||h[0]).basic_salary)}
+function stSalHistLabel(mk){if(!mk||mk<="2000-01")return "Starting salary";
+ const p=String(mk).split("-");return MONTHS[+p[1]-1]+" "+p[0]}
+function stSalHistHtml(s){const h=stSalHist[s.id]||[];
+ if(stSalHistMissing)return '<div class="muted" style="font-size:11px">⚠ Salary history table illa — Supabase-il schema-salary-history.sql run cheyyu. Athu vare Basic change save aavilla (past records safe aakan).</div>';
+ if(!h.length)return '<div class="muted" style="font-size:11px">History illa — Basic change cheyyumbol pazhaya salary baseline aayi save aavum, past months marilla.</div>';
+ return '<div class="muted" style="font-size:11px;line-height:1.5">'
+  +[...h].reverse().map(r=>esc(stSalHistLabel(r.effective_month))+": <b>"+money(r.basic_salary)+"</b>").join("<br>")+"</div>"}
+async function stLoadSalHist(){
+ try{const{data,error}=await sb.from("staff_salary_history").select("*").order("effective_month");
+  if(error)throw error;
+  stSalHist={};(data||[]).forEach(r=>{(stSalHist[r.staff_id]=stSalHist[r.staff_id]||[]).push(r)});
+  stSalHistMissing=false;
+ }catch(e){stSalHist={};stSalHistMissing=true}}
+function stMergeSalHist(rows){rows.forEach(r=>{
+ const h=stSalHist[r.staff_id]=stSalHist[r.staff_id]||[];
+ const i=h.findIndex(x=>x.effective_month===r.effective_month);
+ if(i>=0)h[i]={...h[i],...r};else h.push(r);
+ h.sort((a,b)=>a.effective_month<b.effective_month?-1:1)})}
+/* Write history for a Basic change. Returns {ok} or {error}.
+   Never touches months before effMk: a baseline row with the
+   old basic is added first when no earlier row exists. */
+async function stSaveBasicHistory(s,newBasic,effMk){
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(effMk||""))
+  return{error:"Effective From month select cheyyu (YYYY-MM)."};
+ const existing=stSalHist[s.id]||[],rows=[];
+ if(!existing.some(r=>r.effective_month<effMk)&&num(s.basic_salary)!==newBasic)
+  rows.push({user_id:user.id,staff_id:s.id,effective_month:"2000-01",basic_salary:num(s.basic_salary)});
+ rows.push({user_id:user.id,staff_id:s.id,effective_month:effMk,basic_salary:newBasic});
+ const{error}=await sb.from("staff_salary_history")
+  .upsert(rows,{onConflict:"user_id,staff_id,effective_month"});
+ if(error)return{error:"Salary history save aayilla — Supabase SQL Editor-il schema-salary-history.sql run cheythu refresh cheyyu. Basic change cheythittilla, past records safe aanu. ("+error.message+")"};
+ stMergeSalHist(rows);stSalHistMissing=false;
+ /* staff.basic_salary = latest history row (current basic) */
+ const h=stSalHist[s.id],latest=num(h[h.length-1].basic_salary);
+ if(num(s.basic_salary)!==latest){
+  const u=await sb.from("staff").update({basic_salary:latest}).eq("id",s.id);
+  if(!u.error)s.basic_salary=latest}
+ return{ok:true}}
+async function stChangeBasic(id,newVal){
+ if(!auRequireEdit()){render();return}
+ const s=stStaffData.find(x=>x.id===id);if(!s)return;
+ const effEl=$("stEff-"+id),effMk=effEl?effEl.value:stMonthKey();
+ const nb=num(newVal);
+ if(nb<0){msg("Basic Salary negative aavaruthu.");render();return}
+ if(!confirm(s.name+" Basic Salary "+money(nb)+" — "+stSalHistLabel(effMk)
+   +" muthal effective aavum.\n\nAthinu munpulla month records (pazhaya salary) marilla. Continue cheyyano?")){
+  render();return}
+ const res=await stSaveBasicHistory(s,nb,effMk);
+ if(res.error){msg(res.error);render();return}
+ await logAudit("edit","staff",id,s.name,
+  "Basic salary "+money(nb)+" effective "+effMk+" — "+s.name,null);
+ msg(s.name+" Basic "+money(nb)+" ("+stSalHistLabel(effMk)+" muthal) saved ✅ Pazhaya months marilla.",1);
+ render()}
+
 function stDaysInMonth(){return new Date(curYear,curMonth+1,0).getDate()}
 function stDayName(d){return ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][new Date(curYear,curMonth,d).getDay()]}
 /* Sundays are pre-entered as WO (Weekly Off) automatically for every
@@ -1241,10 +1337,30 @@ function stDayName(d){return ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][new Dat
    clearing a Sunday removes the override and WO comes back.
    Resigned staff get no WO after their leaving date. */
 function stIsSunday(d){return new Date(curYear,curMonth,d).getDay()===0}
-function stAttVal(s,d){const v=stAttData[s.id+"_"+d];if(v)return v;
+/* Sandwich Sunday rule (Muhamed, 2026-12-31): Saturday explicit A
+   makes the following Sunday automatic A; Monday explicit A makes
+   the preceding Sunday automatic A. That Sunday deducts Basic/30.
+   Only explicit full A triggers (H/L/blank do not). A saved/manual
+   Sunday value (P/H/L/WO) always wins — no auto absent/deduction,
+   P/H then earn Sunday extra as before. Clearing the Sunday brings
+   the auto A back while Sat/Mon is still A. Boundary days (Sat in
+   previous month / Mon in next month) are loaded into
+   stAttBoundary so month-edge Sundays work too. */
+function stDayIso(d){const dt=new Date(curYear,curMonth,d);
+ return dt.getFullYear()+"-"+String(dt.getMonth()+1).padStart(2,"0")+"-"+String(dt.getDate()).padStart(2,"0")}
+function stSavedAtt(s,d){if(d>=1&&d<=stDaysInMonth())return stAttData[s.id+"_"+d]||"";
+ return stAttBoundary[s.id+"|"+stDayIso(d)]||""}
+function stOutside(s,iso){const join=s&&(s.joining_date||s.date_of_joining||s.join_date||"");
+ return !!s&&((s.leaving_date&&iso>s.leaving_date)||(join&&iso<join))}
+function stSandwichSunday(s,d){if(!s||!stIsSunday(d)||stOutside(s,stDayIso(d)))return false;
+ return (stSavedAtt(s,d-1)==="A"&&!stOutside(s,stDayIso(d-1)))
+     || (stSavedAtt(s,d+1)==="A"&&!stOutside(s,stDayIso(d+1)))}
+function stIsAutoSandwich(s,d){return !stSavedAtt(s,d)&&stSandwichSunday(s,d)}
+function stAttVal(s,d){const v=stSavedAtt(s,d);if(v)return v;
  if(!stIsSunday(d))return "";
  if(s&&stIsResigned(s)&&s.leaving_date
    &&(stMonthKey()+"-"+String(d).padStart(2,"0"))>s.leaving_date)return "";
+ if(stSandwichSunday(s,d))return "A";
  return "WO"}
 
 async function stLoadAll(){await stLoadStaffData(true)}
@@ -1255,7 +1371,7 @@ async function stLoadStaffData(shouldRender){
   const s=await sb.from("staff").select("*").order("name");
   if(s.error)throw s.error;
   stStaffData=s.data||[];
-  await stLoadMonthData();
+  await Promise.all([stLoadMonthData(),stLoadSalHist()]);
   stStaffError="";
  }catch(e){stStaffError=(e&&e.message)||String(e)}
  if(shouldRender)render();
@@ -1267,12 +1383,22 @@ async function stLoadMonth(shouldRender){
  if(shouldRender!==false)render();
 }
 async function stLoadMonthData(){const mk=stMonthKey();
- const[a,o,ad,aj,p]=await Promise.all([
+ /* Boundary trigger days for sandwich Sundays at month edges:
+    last day of previous month (Sat before a Sunday 1st) and
+    1st of next month (Mon after a Sunday month-end). */
+ const prevD=new Date(curYear,curMonth,0),nextD=new Date(curYear,curMonth+1,1);
+ const prevMk=prevD.getFullYear()+"-"+String(prevD.getMonth()+1).padStart(2,"0");
+ const nextMk=nextD.getFullYear()+"-"+String(nextD.getMonth()+1).padStart(2,"0");
+ const[a,o,ad,aj,p,pb,nb]=await Promise.all([
   sb.from("attendance").select("*").eq("month",mk),sb.from("overtime").select("*").eq("month",mk),
   sb.from("advances").select("*").eq("month",mk).order("advance_date"),
-  sb.from("adjustments").select("*").eq("month",mk),sb.from("payments").select("*").eq("month",mk)]);
+  sb.from("adjustments").select("*").eq("month",mk),sb.from("payments").select("*").eq("month",mk),
+  sb.from("attendance").select("*").eq("month",prevMk).eq("day",prevD.getDate()),
+  sb.from("attendance").select("*").eq("month",nextMk).eq("day",1)]);
  for(const r of[a,o,ad,aj,p])if(r.error)throw r.error;
  stAttData={};(a.data||[]).forEach(r=>stAttData[r.staff_id+"_"+r.day]=r.status);
+ stAttBoundary={};[...(pb.data||[]),...(nb.data||[])].forEach(r=>
+  stAttBoundary[r.staff_id+"|"+r.month+"-"+String(r.day).padStart(2,"0")]=r.status);
  stOtData={};(o.data||[]).forEach(r=>stOtData[r.staff_id+"_"+r.day]=r.hours);
  stAdvances=ad.data||[];stAdjData={};(aj.data||[]).forEach(r=>stAdjData[r.staff_id]=r);
  stPayData={};(p.data||[]).forEach(r=>stPayData[r.staff_id]=r);}
@@ -1307,17 +1433,43 @@ function stMonthNetPayable(){
  return stStaffForMonth().reduce((t,s)=>t+stCalc(s).net,0)}
 
 /* ---------- CALC ---------- */
+/* Salary model (Muhamed, 2026-12-31): Sunday = weekly off.
+   Present all non-Sunday days = FULL Basic. Absent non-Sunday
+   deducts Basic/30 per day (half day = half). Paid leave L and
+   WO = no deduction. Working Sunday pays EXTRA Basic/30
+   (half day = half), so Earned can exceed Basic.
+   Earned Basic = Basic - absent deduction + Sunday extra.
+   Blank non-Sunday days up to today count as absent (unmarked
+   past days are not paid); future days not yet deducted.
+   Days after leaving_date / before joining date (if recorded)
+   deduct Basic/30 per non-Sunday day, so mid-month
+   joiner/leaver is prorated, never full month.
+   Sandwich Sunday (Sat or Mon explicit A, Sunday not manually
+   corrected) is absent and also deducts Basic/30. */
 function stCalc(s){let paid=0,present=0,leave=0,half=0,absent=0,wo=0,otHrs=0;
- for(let d=1;d<=stDaysInMonth();d++){const v=stAttVal(s,d);
+ let absentDays=0,sundayDays=0,sandwichDays=0;
+ const mk=stMonthKey(),today=todayStr();
+ const join=s.joining_date||s.date_of_joining||s.join_date||"";
+ for(let d=1;d<=stDaysInMonth();d++){const v=stAttVal(s,d),sun=stIsSunday(d);
+  const ds=mk+"-"+String(d).padStart(2,"0");
+  const outside=(s.leaving_date&&ds>s.leaving_date)||(join&&ds<join);
   if(v==="P"){paid+=1;present++}else if(v==="H"){paid+=.5;half++}else if(v==="L"){paid+=1;leave++}else if(v==="A")absent++;else if(v==="WO")wo++;
+  if(sun){if(!outside&&v==="P")sundayDays+=1;else if(!outside&&v==="H")sundayDays+=.5;
+   else if(!outside&&v==="A"&&stSandwichSunday(s,d)){absentDays+=1;sandwichDays++}}
+  else if(outside)absentDays+=1;
+  else if(v==="A")absentDays+=1;
+  else if(v==="H")absentDays+=.5;
+  else if(!v&&ds<=today){absentDays+=1;absent++}
   otHrs+=num(stOtData[s.id+"_"+d])}
  const wd=30,hpd=num(stSettingsData.hours_per_day)||8,mult=num(stSettingsData.ot_multiplier)||1.5;
- const basic=num(s.basic_salary),earned=Math.min(basic,basic/wd*paid);
+ const basic=stBasicForMonth(s,mk),perDay=basic/wd;
+ const absentDed=perDay*absentDays,sundayExtra=perDay*sundayDays;
+ const earned=Math.max(0,basic-absentDed+sundayExtra);
  const rate=s.manual_ot_rate?num(s.manual_ot_rate):basic/wd/hpd*mult,otAmt=rate*otHrs;
  const a=stAdjData[s.id]||{},bonus=num(a.bonus),ded=num(a.other_deduction);
  const adv=stAdvances.filter(x=>x.staff_id===s.id).reduce((t,x)=>t+num(x.amount),0);
  const gross=earned+otAmt+bonus,net=gross-adv-ded;
- return{paid,present,leave,half,absent,wo,otHrs,basic,earned,rate,otAmt,bonus,ded,adv,gross,net}}
+ return{paid,present,leave,half,absent,wo,otHrs,basic,earned,rate,otAmt,bonus,ded,adv,gross,net,absentDays,sundayDays,sandwichDays,absentDed,sundayExtra,perDay}}
 function stStaffName(id){const s=stStaffData.find(x=>x.id===id);return s?s.name:"—"}
 
 /* ---------- RENDER ---------- */
@@ -1365,6 +1517,7 @@ function stVStaff(){return `<div class="card"><h3 style="margin-top:0">Add Staff
  <div><label>Designation</label><input id="stDes" style="width:100%"></div>
  <div><label>Department</label><input id="stDep" style="width:100%"></div>
  <div><label>Basic Salary (₹/month) *</label><input id="stBasic" type="number" min="0" style="width:100%"></div>
+ <div><label>Basic Effective From (month)</label><input id="stBasicEff" type="month" value="${stMonthKey()}" style="width:100%"></div>
  <div><label>Manual OT Rate (₹/hr, optional)</label><input id="stOT" type="number" min="0" style="width:100%"></div></div>
  <button style="margin-top:14px" onclick="stAddStaff()">Add Staff</button></div>
  <div class="card scroll"><h3 style="margin-top:0">Staff Master (${stActiveStaff().length} active${stStaffData.length-stActiveStaff().length?" · "+(stStaffData.length-stActiveStaff().length)+" resigned":""})</h3>
@@ -1372,11 +1525,12 @@ function stVStaff(){return `<div class="card"><h3 style="margin-top:0">Add Staff
  past attendance, OT, advances, salary, payslip, reports onnum delete aavilla.
  Leaving month vare ellaam kaanum, athinu shesham ulla month-ukalil staff varilla.
  Records ulla staff-ine hard Delete cheyyan pattilla.</p>
- <table><tr><th>Name</th><th>Designation</th><th>Department</th><th>Basic Salary</th><th>Manual OT Rate</th><th>Status</th><th></th></tr>
+ <p class="muted">💰 <b>Salary increase:</b> Basic Salary maattumbol <b>Effective From</b> month select cheyyu (e.g. January) — aa month muthal puthiya salary, <b>munpulla months-inte salary/payslip/report marilla</b>. Oro staff-inteyum salary history Basic-inu thazhe kaanam.</p>
+ <table><tr><th>Name</th><th>Designation</th><th>Department</th><th>Basic Salary + Effective From</th><th>Manual OT Rate</th><th>Status</th><th></th></tr>
  ${stStaffData.map(s=>`<tr><td><input value="${esc(s.name)}" onchange="stUpdStaff('${s.id}','name',this.value)"></td>
  <td><input value="${esc(s.designation||"")}" onchange="stUpdStaff('${s.id}','designation',this.value)"></td>
  <td><input value="${esc(s.department||"")}" onchange="stUpdStaff('${s.id}','department',this.value)"></td>
- <td><input type="number" value="${s.basic_salary}" style="width:110px" onchange="stUpdStaff('${s.id}','basic_salary',this.value)"></td>
+ <td style="min-width:190px"><input type="number" min="0" value="${stBasicForMonth(s)}" style="width:110px" title="Basic for ${esc(monthLabelText())}" onchange="stChangeBasic('${s.id}',this.value)"> <input type="month" id="stEff-${s.id}" value="${stMonthKey()}" style="width:145px" title="Effective From month">${stSalHistHtml(s)}</td>
  <td><input type="number" value="${s.manual_ot_rate??""}" style="width:110px" onchange="stUpdStaff('${s.id}','manual_ot_rate',this.value)"></td>
  <td>${stIsResigned(s)?`<span class="pill unpaid">${esc(stStatusLabel(s))}</span>`:`<span class="pill paid">Active</span>`}</td>
  <td style="white-space:nowrap">${stIsResigned(s)
@@ -1384,10 +1538,16 @@ function stVStaff(){return `<div class="card"><h3 style="margin-top:0">Add Staff
    :`<button class="small ghost" onclick="stResignStaff('${s.id}')">Resign / Deactivate</button>`}
  <button class="danger small" onclick="stDelStaff('${s.id}')">Delete</button></td></tr>`).join("")}</table></div>`}
 async function stAddStaff(){if(!auRequireEdit())return;const name=$("stName").value.trim();if(!name)return msg("Enter staff name.");
- const{error}=await sb.from("staff").insert({name,designation:$("stDes").value.trim(),department:$("stDep").value.trim(),
- basic_salary:num($("stBasic").value),manual_ot_rate:$("stOT").value?num($("stOT").value):null});
- if(error)return msg(error.message);msg("Staff added.",1);stLoadAll()}
-async function stUpdStaff(id,f,v){if(!auRequireEdit())return;const val=(f==="basic_salary")?num(v):(f==="manual_ot_rate"?(v?num(v):null):v);
+ const basic=num($("stBasic").value),effMk=($("stBasicEff")&&$("stBasicEff").value)||stMonthKey();
+ const{data,error}=await sb.from("staff").insert({name,designation:$("stDes").value.trim(),department:$("stDep").value.trim(),
+ basic_salary:basic,manual_ot_rate:$("stOT").value?num($("stOT").value):null}).select("id").single();
+ if(error)return msg(error.message);
+ const h=await stSaveBasicHistory({id:data.id,basic_salary:basic},basic,effMk);
+ if(h.error)msg("Staff added, pakshe salary history save aayilla — schema-salary-history.sql run cheyyu.");
+ else msg("Staff added.",1);
+ stLoadAll()}
+async function stUpdStaff(id,f,v){if(f==="basic_salary")return stChangeBasic(id,v);
+ if(!auRequireEdit())return;const val=(f==="manual_ot_rate"?(v?num(v):null):v);
  const{error}=await sb.from("staff").update({[f]:val}).eq("id",id);if(error)return msg(error.message);
  const s=stStaffData.find(x=>x.id===id);if(s)s[f]=val;msg("Saved.",1)}
 async function stStaffHasRecords(id){
@@ -1459,12 +1619,12 @@ async function stDelStaff(id){
 function stVAtt(){if(!stStaffData.length)return stNeedStaff();const D=stDaysInMonth();let head="<th>Staff</th>";
  for(let d=1;d<=D;d++)head+=`<th class="center dayHead">${d}<span>${stDayName(d)}</span></th>`;
  head+='<th class="center pinRight">Paid Days</th>';
- const rows=stStaffForMonth().map(s=>{let cells="";for(let d=1;d<=D;d++){const v=stAttVal(s,d);
-  cells+=`<td class="att ${v}"><select onchange="stSetAtt('${s.id}',${d},this.value,this)">
+ const rows=stStaffForMonth().map(s=>{let cells="";for(let d=1;d<=D;d++){const v=stAttVal(s,d),auto=stIsAutoSandwich(s,d);
+  cells+=`<td class="att ${v}${auto?" autoA":""}"${auto?' title="Auto absent — Saturday/Monday absent (sandwich Sunday). Manual aayi P/H/L/WO aakkiyal aa change nilkkum."':""}><select onchange="stSetAtt('${s.id}',${d},this.value,this)">
   ${["","P","H","L","A","WO"].map(o=>`<option ${o===v?"selected":""}>${o}</option>`).join("")}</select></td>`}
   return `<tr><td><b>${esc(s.name)}</b></td>${cells}<td class="center pinRight paidCell"><b>${stCalc(s).paid}</b></td></tr>`}).join("");
  return `<div class="card"><h3 style="margin-top:0">Attendance</h3>
- <p class="muted">P = Present (1), H = Half day (0.5), L = Paid leave (1), A = Absent, WO = Weekly off. <b>Sundays automatic WO aayi varum</b> — aavashyamundenkil avide thanne P/H/L/A aakki change cheyyam, aa change nilkkum.</p>
+ <p class="muted">P = Present (1), H = Half day (0.5), L = Paid leave (1), A = Absent, WO = Weekly off. <b>Sundays automatic WO aayi varum</b> — aavashyamundenkil avide thanne P/H/L/A aakki change cheyyam, aa change nilkkum. <b>Saturday allenkil Monday absent (A) aayaal aa Sunday automatic A aavum</b> (dark border), salary-il Basic÷30 kurayum — Sunday manual aayi P/H/L/WO aakkiyal correction nilkkum.</p>
  <p class="muted scrollHint">◀ ▶ Buttons click cheythu sideways scroll cheyyu — press cheythu pidichaal continue scroll aavum. Thazhe pokanda.</p>
  ${stGridNav("attGrid")}
  <div class="scroll gridScroll" id="attGrid"><table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div></div>`}
@@ -1481,11 +1641,18 @@ async function stSetAtt(id,d,v,el){const mk=stMonthKey(),stA=stStaffData.find(x=
  else{const{error}=await sb.from("attendance").upsert({staff_id:id,month:mk,day:d,status:v},
   {onConflict:"user_id,staff_id,month,day"});
   if(error){if(el)el.value=prev;return msg(error.message)}stAttData[id+"_"+d]=v}
- /* Update only this cell + Paid Days in place — no re-render, so scroll/focus never jump.
-    Clearing a Sunday removes the override, so the WO default shows again. */
- const eff=stA?stAttVal(stA,d):v;
- if(el){el.value=eff;const td=el.closest("td");if(td)td.className="att "+eff;
-  const row=el.closest("tr"),cell=row?row.querySelector(".paidCell"):null,st=stStaffData.find(x=>x.id===id);
+ /* Update this row's cells + Paid Days in place — no re-render, so
+    scroll/focus never jump. Whole row because marking Sat/Mon A
+    (or clearing it) flips the neighbouring Sunday auto A/WO.
+    Clearing a Sunday removes the override, so WO / auto-A returns. */
+ if(el){const row=el.closest("tr");
+  if(row&&stA)row.querySelectorAll("td.att select").forEach((sel,i)=>{const dd=i+1,ev=stAttVal(stA,dd),auto=stIsAutoSandwich(stA,dd);
+   sel.value=ev;const td=sel.closest("td");
+   if(td){td.className="att "+ev+(auto?" autoA":"");
+    td.title=auto?"Auto absent — Saturday/Monday absent (sandwich Sunday). Manual aayi P/H/L/WO aakkiyal aa change nilkkum.":""}});
+  else{const eff=stA?stAttVal(stA,d):v;el.value=eff;
+   const td=el.closest("td");if(td)td.className="att "+eff}
+  const cell=row?row.querySelector(".paidCell"):null,st=stStaffData.find(x=>x.id===id);
   if(cell&&st)cell.innerHTML="<b>"+stCalc(st).paid+"</b>"}}
 
 /* Overtime */
@@ -1545,14 +1712,14 @@ async function stDelAdv(id){if(!auRequireEdit())return;const{error}=await sb.fro
 function stVSalary(){if(!stStaffData.length)return stNeedStaff();
  const rows=stStaffForMonth().map(s=>{const c=stCalc(s),a=stAdjData[s.id]||{};
  return `<tr><td><b>${esc(s.name)}</b><br><span class="muted">${esc(s.designation||"")} ${esc(s.department||"")}</span></td>
- <td class="right">${money(c.basic)}</td><td class="center">${c.paid}</td><td class="right">${money(c.earned)}</td>
+ <td class="right">${money(c.basic)}</td><td class="center">${c.paid}</td><td class="right">${c.absentDed?"-"+money(c.absentDed):"—"}</td><td class="right">${c.sundayExtra?"+"+money(c.sundayExtra):"—"}</td><td class="right">${money(c.earned)}</td>
  <td class="center">${c.otHrs} × ${money(c.rate)}</td><td class="right">${money(c.otAmt)}</td>
  <td><input type="number" min="0" value="${a.bonus??""}" style="width:95px" onchange="stSetAdj('${s.id}','bonus',this.value)"></td>
  <td class="right">${money(c.gross)}</td><td class="right">${money(c.adv)}</td>
  <td><input type="number" min="0" value="${a.other_deduction??""}" style="width:95px" onchange="stSetAdj('${s.id}','other_deduction',this.value)"></td>
  <td class="right"><b>${money(c.net)}</b></td></tr>`}).join("");
  return salaryPostingCardHtml()+`<div class="card scroll"><h3 style="margin-top:0">Salary Summary</h3>
- <table><tr><th>Staff</th><th class="right">Basic</th><th>Paid Days</th><th class="right">Earned Basic</th>
+ <table><tr><th>Staff</th><th class="right">Basic</th><th>Paid Days</th><th class="right">Absent Deduction</th><th class="right">Sunday Extra</th><th class="right">Earned Basic</th>
  <th>OT Hrs × Rate</th><th class="right">OT Amount</th><th>Bonus (₹)</th><th class="right">Gross</th>
  <th class="right">Advances</th><th>Other Deduction (₹)</th><th class="right">Net Payable</th></tr>${rows}</table></div>`}
 async function stSetAdj(id,f,v){if(!auRequireEdit())return;const cur=stAdjData[id]||{bonus:0,other_deduction:0};
@@ -1755,6 +1922,9 @@ function stVPayslip(){if(!stStaffData.length)return stNeedStaff();
  <hr class="psDash">
  <div class="psCols">
  <div class="psCol"><div class="psColHead"><span>Earnings</span><span>Amount</span></div>
+ <div class="psLine"><span>Basic Salary</span><span class="amt">${money(c.basic)}</span></div>
+ <div class="psLine"><span>Less: Absent Deduction${c.absentDays?`<span class="sub">${c.absentDays} day(s) × ${money(c.perDay)}${c.sandwichDays?` (incl. ${c.sandwichDays} sandwich Sunday)`:""}</span>`:""}</span><span class="amt">${c.absentDed?"-"+money(c.absentDed):"—"}</span></div>
+ <div class="psLine"><span>Add: Sunday Extra${c.sundayDays?`<span class="sub">${c.sundayDays} Sunday(s) × ${money(c.perDay)}</span>`:""}</span><span class="amt">${c.sundayExtra?"+"+money(c.sundayExtra):"—"}</span></div>
  <div class="psLine"><span>Earned Basic</span><span class="amt">${money(c.earned)}</span></div>
  <div class="psLine"><span>Overtime${c.otHrs?`<span class="sub">${c.otHrs} hrs × ${money(c.rate)}</span>`:""}</span><span class="amt">${money(c.otAmt)}</span></div>
  <div class="psLine"><span>Bonus</span><span class="amt">${c.bonus?money(c.bonus):"—"}</span></div>
@@ -1835,8 +2005,8 @@ function stShareText(kind){
  /* staff list */
  const today=new Date().toLocaleDateString("en-IN",{day:"numeric",month:"long",year:"numeric"});
  let totBasic=0;
- const lines=stStaffData.map((st,i)=>{if(!stIsResigned(st))totBasic+=num(st.basic_salary);
-  return `${i+1}. ${st.name} — ${st.designation||"—"}${st.department?", "+st.department:""} — Basic: ${money(st.basic_salary)}/month — OT Rate: ${st.manual_ot_rate?money(st.manual_ot_rate)+" / hr":"Auto"} — ${stStatusLabel(st)}`});
+ const lines=stStaffData.map((st,i)=>{if(!stIsResigned(st))totBasic+=stBasicForMonth(st);
+  return `${i+1}. ${st.name} — ${st.designation||"—"}${st.department?", "+st.department:""} — Basic: ${money(stBasicForMonth(st))}/month — OT Rate: ${st.manual_ot_rate?money(st.manual_ot_rate)+" / hr":"Auto"} — ${stStatusLabel(st)}`});
  const subject=`Current Total Staff List — ${co}`;
  const body=[co,`Current Total Staff List — as on ${today}`,`Total Staff: ${stStaffData.length}`,"",
   ...lines,"",
@@ -1944,14 +2114,14 @@ function stPrintArea(cls){document.body.classList.remove("print-stpayslip","prin
  setTimeout(()=>document.body.classList.remove(cls),500)}
 function stVReport(){if(!stStaffData.length)return stNeedStaff();
  const mn=monthLabelText();
- let T={paid:0,otHrs:0,earned:0,otAmt:0,bonus:0,adv:0,ded:0,net:0};
+ let T={paid:0,otHrs:0,earned:0,otAmt:0,bonus:0,adv:0,ded:0,net:0,absentDed:0,sundayExtra:0};
  const rows=stStaffForMonth().map((s,i)=>{const c=stCalc(s),p=stPayData[s.id]||{status:"Pending"};
   T.paid+=c.paid;T.otHrs+=c.otHrs;T.earned+=c.earned;T.otAmt+=c.otAmt;T.bonus+=c.bonus;
-  T.adv+=c.adv;T.ded+=c.ded;T.net+=c.net;
+  T.adv+=c.adv;T.ded+=c.ded;T.net+=c.net;T.absentDed+=c.absentDed;T.sundayExtra+=c.sundayExtra;
   return `<tr><td>${i+1}</td><td><b>${esc(s.name)}</b></td>
   <td>${esc(s.designation||"—")}<br><span class="muted">${esc(s.department||"")}</span></td>
   <td class="center">${c.paid}</td><td class="center">${c.otHrs}</td>
-  <td class="right">${money(c.earned)}</td><td class="right">${money(c.otAmt)}</td>
+  <td class="right">${c.absentDed?"-"+money(c.absentDed):"—"}</td><td class="right">${c.sundayExtra?"+"+money(c.sundayExtra):"—"}</td><td class="right">${money(c.earned)}</td><td class="right">${money(c.otAmt)}</td>
   <td class="right">${money(c.bonus)}</td><td class="right">${money(c.adv)}</td>
   <td class="right">${money(c.ded)}</td><td class="right"><b>${money(c.net)}</b></td>
   <td>${esc(p.status)}${p.paid_date?"<br><span class='muted'>"+esc(p.paid_date)+"</span>":""}</td></tr>`}).join("");
@@ -1962,12 +2132,12 @@ function stVReport(){if(!stStaffData.length)return stNeedStaff();
  <h2>${esc(stSettingsData.company_name||"DEPTO DESIGNS")}</h2>
  <h3>Monthly Total Salary Report — ${mn}</h3>
  <div class="scroll"><table><tr><th>#</th><th>Staff</th><th>Designation / Department</th>
- <th class="center">Paid Days</th><th class="center">OT Hrs</th><th class="right">Earned Basic</th>
+ <th class="center">Paid Days</th><th class="center">OT Hrs</th><th class="right">Absent Deduction</th><th class="right">Sunday Extra</th><th class="right">Earned Basic</th>
  <th class="right">OT Amount</th><th class="right">Bonus</th><th class="right">Advances</th>
  <th class="right">Other Deduction</th><th class="right">Net Payable</th><th>Status</th></tr>
  ${rows}
  <tr class="tot"><td colspan="3" class="right">GRAND TOTAL</td><td class="center">${T.paid}</td>
- <td class="center">${T.otHrs}</td><td class="right">${money(T.earned)}</td>
+ <td class="center">${T.otHrs}</td><td class="right">${T.absentDed?"-"+money(T.absentDed):"—"}</td><td class="right">${T.sundayExtra?"+"+money(T.sundayExtra):"—"}</td><td class="right">${money(T.earned)}</td>
  <td class="right">${money(T.otAmt)}</td><td class="right">${money(T.bonus)}</td>
  <td class="right">${money(T.adv)}</td><td class="right">${money(T.ded)}</td>
  <td class="right">${money(T.net)}</td><td></td></tr></table></div>
@@ -1984,8 +2154,8 @@ function stVAttReport(){if(!stStaffData.length)return stNeedStaff();
  let T={present:0,half:0,leave:0,absent:0,wo:0,paid:0};
  const rows=stStaffForMonth().map(s=>{const c=stCalc(s);
   T.present+=c.present;T.half+=c.half;T.leave+=c.leave;T.absent+=c.absent;T.wo+=c.wo;T.paid+=c.paid;
-  let cells="";for(let d=1;d<=D;d++){const v=stAttVal(s,d);
-   cells+=`<td class="dayCell ${v}">${v||"·"}</td>`}
+  let cells="";for(let d=1;d<=D;d++){const v=stAttVal(s,d),auto=stIsAutoSandwich(s,d);
+   cells+=`<td class="dayCell ${v}${auto?" autoA":""}"${auto?' title="Auto absent — sandwich Sunday"':""}>${auto?"A*":(v||"·")}</td>`}
   return `<tr><td class="staffCell"><b>${esc(s.name)}</b><br><span class="muted">${esc(s.designation||"—")}${s.department?" · "+esc(s.department):""}</span></td>
   ${cells}<td><b>${c.present}</b></td><td>${c.half}</td><td>${c.leave}</td>
   <td class="${c.absent?"A":""}"><b>${c.absent}</b></td><td>${c.wo}</td><td><b>${c.paid}</b></td></tr>`}).join("");
@@ -2003,7 +2173,7 @@ function stVAttReport(){if(!stStaffData.length)return stNeedStaff();
  <tr class="tot"><td class="staffCell right">TOTAL — ${stStaffForMonth().length} Staff</td><td colspan="${D}"></td>
  <td>${T.present}</td><td>${T.half}</td><td>${T.leave}</td><td>${T.absent}</td><td>${T.wo}</td><td>${T.paid}</td></tr>
  </tbody></table></div>
- <p class="legend"><b>P</b> = Present &nbsp; <b>H</b> = Half day &nbsp; <b>L</b> = Paid Leave &nbsp; <b>A</b> = Absent &nbsp; <b>WO</b> = Weekly Off</p>
+ <p class="legend"><b>P</b> = Present &nbsp; <b>H</b> = Half day &nbsp; <b>L</b> = Paid Leave &nbsp; <b>A</b> = Absent &nbsp; <b>A*</b> = Auto absent (sandwich Sunday — Saturday/Monday absent) &nbsp; <b>WO</b> = Weekly Off</p>
  <p style="margin-top:12px"><b>Total Staff:</b> ${stStaffForMonth().length} &nbsp;|&nbsp;
  <b>Total Paid Days:</b> ${T.paid} &nbsp;|&nbsp;
  <b>Total Absent:</b> ${T.absent} &nbsp;|&nbsp;
@@ -2014,10 +2184,10 @@ function stVAttReport(){if(!stStaffData.length)return stNeedStaff();
 function stVStaffList(){if(!stStaffData.length)return stNeedStaff();
  const today=new Date().toLocaleDateString("en-IN",{day:"numeric",month:"long",year:"numeric"});
  let totBasic=0;
- const rows=stStaffData.map((s,i)=>{if(!stIsResigned(s))totBasic+=num(s.basic_salary);
+ const rows=stStaffData.map((s,i)=>{if(!stIsResigned(s))totBasic+=stBasicForMonth(s);
   return `<tr><td>${i+1}</td><td><b>${esc(s.name)}</b></td>
   <td>${esc(s.designation||"—")}</td><td>${esc(s.department||"—")}</td>
-  <td class="right">${money(s.basic_salary)}</td>
+  <td class="right">${money(stBasicForMonth(s))}</td>
   <td class="right">${s.manual_ot_rate?money(s.manual_ot_rate)+" / hr":"Auto"}</td>
   <td>${esc(stStatusLabel(s))}</td></tr>`}).join("");
  return `<div class="card"><h3 style="margin-top:0">Current Total Staff List</h3>
@@ -2063,7 +2233,7 @@ function stDownloadSample(){if(!window.XLSX)return msg("Excel library still load
   ["HOW TO USE"],
   ["1. Fill only the sheets you need. Delete example rows, or replace them with real data."],
   ["2. Staff names must match exactly across sheets (spelling). New names in the Staff sheet will be created."],
-  ["3. Attendance codes: P = Present, H = Half day, L = Paid leave, A = Absent, WO = Weekly off. Leave blank = no entry (Sundays automatic WO aanu; import-il koduthaal ath override aavum)."],
+  ["3. Attendance codes: P = Present, H = Half day, L = Paid leave, A = Absent, WO = Weekly off. Leave blank = no entry (Sundays automatic WO aanu; Saturday/Monday A aayaal Sunday automatic A aavum; import-il Sunday koduthaal ath manual override aavum)."],
   ["4. Overtime: enter hours per day (e.g. 2 or 1.5). Leave blank or 0 = no overtime."],
   ["5. Advances: one row per advance. Date format YYYY-MM-DD."],
   ["6. Existing entries for the same staff + day (this month) will be UPDATED with the imported values."],
@@ -2183,14 +2353,20 @@ async function stApplyImport(btn){if(!auRequireEdit())return;if(!stImpData)retur
   for(const s of d.stStaffData){const id=byName[stImpNorm(s.name)];
    if(id){const upd={};if(s.designation)upd.designation=s.designation;
     if(s.department)upd.department=s.department;
-    if(s.basic_salary!=null)upd.basic_salary=s.basic_salary;
     if(s.manual_ot_rate!=null)upd.manual_ot_rate=s.manual_ot_rate;
     if(Object.keys(upd).length){const{error}=await sb.from("staff").update(upd).eq("id",id);
-     if(error)throw new Error("Staff "+s.name+": "+error.message)}}
+     if(error)throw new Error("Staff "+s.name+": "+error.message)}
+    /* Basic import = salary history effective the import month,
+       so past months keep their old Basic. */
+    if(s.basic_salary!=null){const cur=stStaffData.find(x=>x.id===id);
+     if(cur&&num(s.basic_salary)!==stBasicForMonth(cur,mk)){
+      const h=await stSaveBasicHistory(cur,num(s.basic_salary),mk);
+      if(h.error)res.salHistSkipped=(res.salHistSkipped||0)+1}}}
    else{const{data,error}=await sb.from("staff").insert({name:s.name,designation:s.designation,
      department:s.department,basic_salary:s.basic_salary??0,manual_ot_rate:s.manual_ot_rate})
      .select("id").single();
-    if(error)throw new Error("Staff "+s.name+": "+error.message);byName[stImpNorm(s.name)]=data.id}
+    if(error)throw new Error("Staff "+s.name+": "+error.message);byName[stImpNorm(s.name)]=data.id;
+    await stSaveBasicHistory({id:data.id,basic_salary:s.basic_salary??0},num(s.basic_salary),mk)}
    res.stStaffData++}
   const mapRows=(rows,extra)=>rows.filter(r=>byName[stImpNorm(r.name)])
    .map(r=>({user_id:user.id,staff_id:byName[stImpNorm(r.name)],month:mk,...extra(r)}));
@@ -2211,7 +2387,7 @@ async function stApplyImport(btn){if(!auRequireEdit())return;if(!stImpData)retur
    ${res.stAdjData} bonus/deduction rows saved.</div>`;
   $("impPreview").innerHTML="";msg("Bulk import complete.",1);
   const s=await sb.from("staff").select("*").order("name");if(!s.error)stStaffData=s.data||[];
-  await stLoadMonth();tab="stImport";render();
+  await Promise.all([stLoadMonth(),stLoadSalHist()]);tab="stImport";render();
   $("impResult").innerHTML=`<div class="msg ok" style="display:block">✅ Import complete for ${mk}:
    ${res.stStaffData} stStaffData, ${res.stAttData} attendance, ${res.stOtData} overtime, ${res.adv} stAdvances,
    ${res.stAdjData} bonus/deduction rows saved. Check Attendance / Salary sections.</div>`;
@@ -2231,7 +2407,9 @@ async function stSaveSettings(){if(!auRequireEdit())return;stSettingsData={compa
  const{error}=await sb.from("settings").upsert({user_id:user.id,...stSettingsData},{onConflict:"user_id"});
  if(error)return msg(error.message);msg("Settings saved.",1);render()}
 /* ---------- LOAD ---------- */
-async function loadAll(){
+let _loadAllPromise=null;
+function loadAll(){if(_loadAllPromise)return _loadAllPromise;_loadAllPromise=loadAllInner().finally(()=>{_loadAllPromise=null});return _loadAllPromise}
+async function loadAllInner(){
  const q=async(t,ord)=>{const{data,error}=await sb.from(t).select("*").order(ord||"created_at",{ascending:true}).limit(5000);
   if(error)throw error;return data||[]};
  try{
@@ -2247,69 +2425,32 @@ async function loadAll(){
   msg("Data load cheyyan pattiyilla: "+e.message+" — schema.sql Supabase-il run cheythittundo ennu check cheyyu.");
   parties=items=invoices=invItems=vouchers=[];
  }
- /* Quotations / sales orders load separately: if their tables are not created
-    yet, the rest of the app keeps working and those pages show setup help. */
- try{
-  [quotations,qItems,salesOrders,soItems]=await Promise.all([
-   q("erp_quotations","date"),q("erp_quotation_items"),
-   q("erp_sales_orders","date"),q("erp_sales_order_items")]);
-  docsError="";
- }catch(e){
-  quotations=qItems=salesOrders=soItems=[];
-  docsError=e.message||String(e);
- }
- /* Journal entries load separately: if the table is not created yet, the
-    rest of the app keeps working and the Journal page shows setup help. */
- try{
-  const{data,error}=await sb.from("erp_journal_entries").select("*")
-   .order("date",{ascending:true}).limit(5000);
-  if(error)throw error;
-  journals=data||[];journalError="";
- }catch(e){journals=[];journalError=e.message||String(e)}
- /* Manual stock outs load separately: if the table is not created yet,
-    the rest of the app keeps working and that page shows setup help. */
- try{
-  const{data,error}=await sb.from("erp_stock_out").select("*")
-   .order("date",{ascending:true}).limit(5000);
-  if(error)throw error;
-  stockOuts=data||[];stockOutError="";
- }catch(e){stockOuts=[];stockOutError=e.message||String(e)}
- /* Fixed assets load separately: if the table is not created yet, the
-    rest of the app keeps working and the Assets page shows setup help. */
- try{
-  const{data,error}=await sb.from("erp_assets").select("*")
-   .order("purchase_date",{ascending:true}).limit(5000);
-  if(error)throw error;
-  assets=data||[];assetError="";
- }catch(e){assets=[];assetError=e.message||String(e)}
- /* Work-progress projects load separately: if the table is not created
-    yet, tagged projects still show (derived) and the page shows setup help. */
- try{
-  const{data,error}=await sb.from("erp_projects").select("*")
-   .order("delivery_date",{ascending:true}).limit(5000);
-  if(error)throw error;
-  projects=data||[];projectError="";
- }catch(e){projects=[];projectError=e.message||String(e)}
- /* Audit-fix tables load separately: if a table is not created yet, the
-    rest of the app keeps working and that section shows setup help. */
- try{
-  const{data,error}=await sb.from("erp_salary_postings").select("*")
-   .order("month",{ascending:true}).limit(5000);
-  if(error)throw error;
-  salaryPostings=data||[];salaryPostingError="";
- }catch(e){salaryPostings=[];salaryPostingError=e.message||String(e)}
- try{
-  const{data,error}=await sb.from("erp_credit_notes").select("*")
-   .order("date",{ascending:true}).limit(5000);
-  if(error)throw error;
-  creditNotes=data||[];creditNoteError="";
- }catch(e){creditNotes=[];creditNoteError=e.message||String(e)}
- try{
-  const{data,error}=await sb.from("erp_audit_log").select("*")
-   .order("created_at",{ascending:false}).limit(500);
-  if(error)throw error;
-  auditLog=data||[];auditLogError="";
- }catch(e){auditLog=[];auditLogError=e.message||String(e)}
+ /* Optional tables load in PARALLEL (each isolated: a missing
+    table only affects its own section). Previously these ran
+    sequentially, adding seconds of lag on every load/return. */
+ const opt=async(table,ord,asc,lim)=>{const{data,error}=await sb.from(table).select("*")
+   .order(ord,{ascending:asc!==false}).limit(lim||5000);
+  if(error)throw error;return data||[]};
+ await Promise.all([
+  (async()=>{try{[quotations,qItems,salesOrders,soItems]=await Promise.all([
+    q("erp_quotations","date"),q("erp_quotation_items"),
+    q("erp_sales_orders","date"),q("erp_sales_order_items")]);docsError=""}
+   catch(e){quotations=qItems=salesOrders=soItems=[];docsError=e.message||String(e)}})(),
+  (async()=>{try{journals=await opt("erp_journal_entries","date");journalError=""}
+   catch(e){journals=[];journalError=e.message||String(e)}})(),
+  (async()=>{try{stockOuts=await opt("erp_stock_out","date");stockOutError=""}
+   catch(e){stockOuts=[];stockOutError=e.message||String(e)}})(),
+  (async()=>{try{assets=await opt("erp_assets","purchase_date");assetError=""}
+   catch(e){assets=[];assetError=e.message||String(e)}})(),
+  (async()=>{try{projects=await opt("erp_projects","delivery_date");projectError=""}
+   catch(e){projects=[];projectError=e.message||String(e)}})(),
+  (async()=>{try{salaryPostings=await opt("erp_salary_postings","month");salaryPostingError=""}
+   catch(e){salaryPostings=[];salaryPostingError=e.message||String(e)}})(),
+  (async()=>{try{creditNotes=await opt("erp_credit_notes","date");creditNoteError=""}
+   catch(e){creditNotes=[];creditNoteError=e.message||String(e)}})(),
+  (async()=>{try{auditLog=await opt("erp_audit_log","created_at",false,500);auditLogError=""}
+   catch(e){auditLog=[];auditLogError=e.message||String(e)}})()
+ ]);
  await stLoadStaffData(false);
  render();
 }
@@ -7165,7 +7306,7 @@ const BK_TABLES=[["Parties","erp_parties"],["Items","erp_items"],
  ["Invoice Items","erp_invoice_items"],["Vouchers","erp_vouchers"],
  ["Journal","erp_journal_entries"],["Stock Out","erp_stock_out"],["Assets","erp_assets"],["Projects","erp_projects"],
  ["Credit Debit Notes","erp_credit_notes"],["Salary Postings","erp_salary_postings"],["Audit Log","erp_audit_log"],
- ["Staff","staff"],["Attendance","attendance"],["Overtime","overtime"],
+ ["Staff","staff"],["Salary History","staff_salary_history"],["Attendance","attendance"],["Overtime","overtime"],
  ["Advances","advances"],["Salary Adjustments","adjustments"],["Payments","payments"],
  ["App Users","erp_app_users"]];
 let bkCounts=null,bkCountsLoading=false;

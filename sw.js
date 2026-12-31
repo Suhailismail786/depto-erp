@@ -1,6 +1,6 @@
 /* DEPTO ERP service worker — static shell cache only.
    Supabase API/auth requests always go to the network (fresh data). */
-const CACHE = "depto-erp-v31";
+const CACHE = "depto-erp-v35";
 const SHELL = [
   "./",
   "./index.html",
@@ -35,16 +35,22 @@ self.addEventListener("fetch", (event) => {
   // Never cache API/auth/data requests — always fresh from Supabase.
   if (event.request.method !== "GET" || url.hostname.endsWith("supabase.co")) return;
 
-  // Page navigations: network first, fall back to cached shell when offline.
+  // Page navigations: cache first (instant reopen, no white
+  // screen waiting on network), refresh cache in background.
   if (event.request.mode === "navigate") {
     event.respondWith(
-      fetch(event.request)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((cache) => cache.put("./index.html", copy));
-          return res;
-        })
-        .catch(() => caches.match("./index.html"))
+      caches.match("./index.html").then((cached) => {
+        const network = fetch(event.request)
+          .then((res) => {
+            if (res.ok) {
+              const copy = res.clone();
+              caches.open(CACHE).then((cache) => cache.put("./index.html", copy));
+            }
+            return res;
+          })
+          .catch(() => cached);
+        return cached || network;
+      })
     );
     return;
   }
