@@ -8546,5 +8546,10 @@ async function auDeleteUser(id){
 
 trySnapshotBoot();
 </script>
-<script>if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js").then(r=>r.update()).catch(()=>{})}</script>
+<script>/* Fast updates: check for new deploy on load/return, reload once when new SW takes control */
+(function(){var V="v48";try{var d=document.createElement("div");d.textContent="Build "+V;d.className="buildMark";var st=document.createElement("style");st.textContent="@media print{.buildMark{display:none!important}}";document.head.appendChild(st);d.style.cssText="position:fixed;right:8px;bottom:6px;z-index:9999;font:10px system-ui;color:#8a968c;opacity:.75;pointer-events:none";if(document.body)document.body.appendChild(d)}catch(e){}
+if(!("serviceWorker" in navigator))return;var reloading=false,hadController=!!navigator.serviceWorker.controller;
+navigator.serviceWorker.addEventListener("controllerchange",function(){if(!hadController){hadController=true;return}if(reloading)return;reloading=true;location.reload()});
+navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(function(r){function upd(){r.update().catch(function(){})}upd();setInterval(upd,60000);document.addEventListener("visibilitychange",function(){if(document.visibilityState==="visible")upd()});window.addEventListener("focus",upd)}).catch(function(){})})();
+</script>
 </body></html>
